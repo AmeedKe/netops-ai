@@ -65,3 +65,18 @@ class Repository:
         with self.sessions() as session:
             row = session.get(DiagnosticRun, run_id)
             return RunRead.model_validate(row) if row else None
+
+    def recent(self, device_id: str) -> list[RunRead] | None:
+        """Return a bounded snapshot, distinguishing unknown devices from empty history."""
+        with self.sessions() as session:
+            pk = session.scalar(select(Device.id).where(Device.device_id == device_id))
+            if pk is None:
+                return None
+            query = (
+                select(DiagnosticRun)
+                .where(DiagnosticRun.device_pk == pk)
+                .options(joinedload(DiagnosticRun.device))
+                .order_by(DiagnosticRun.completed_at.desc(), DiagnosticRun.id.desc())
+                .limit(20)
+            )
+            return [RunRead.model_validate(row) for row in session.scalars(query)]

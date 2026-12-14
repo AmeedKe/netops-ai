@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 7 adds a [local diagnostics API](#local-diagnostics-api) with PostgreSQL inventory and history. See the [Docker SSH lab](labs/docker/README.md), [Linux Containerlab link](labs/containerlab/README.md) and [SONiC VS diagnostics](labs/containerlab/sonic/README.md) for lab setup and limitations.
+> **Project status:** Phase 8 adds [root cause analysis](#root-cause-analysis) to the [local diagnostics API](#local-diagnostics-api). See the [Docker SSH lab](labs/docker/README.md), [Linux Containerlab link](labs/containerlab/README.md) and [SONiC VS diagnostics](labs/containerlab/sonic/README.md) for lab setup and limitations.
 
 ---
 
@@ -37,10 +37,7 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 7. **Network lab:** Two Ubuntu 24.04 SSH nodes on localhost ports 2223 and 2224, a manual smoke test outside pytest and CI, and a separate point-to-point Containerlab definition.
 8. **Containerlab and SONiC:** Linux link failure and recovery tests, a routed SONiC VS topology, and a platform-specific SSH allowlist with separate live and mocked checks.
 9. **FastAPI and PostgreSQL:** Registered device diagnostics, explicit inventory import, migrations and persistent history.
-
-### Planned
-10. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-11. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
+10. **Root cause analysis:** Structured SSH evidence, offline troubleshooting rules and optional model-assisted summaries.
 
 ## Usage Examples
 
@@ -162,6 +159,7 @@ Import only trusted inventories for authorized targets. Use a hostname or IP add
 | `GET /devices` | List devices in registration order |
 | `GET /devices/{device_id}` | Fetch a public device record by its inventory ID |
 | `POST /devices/{device_id}/diagnostics` | Execute one check and return the saved run |
+| `POST /devices/{device_id}/analysis` | Analyze recent saved results without running diagnostics |
 | `GET /diagnostics` | List runs newest ID first, optionally filtered by `device_id` |
 | `GET /diagnostics/{run_id}` | Fetch one run by numeric ID |
 
@@ -204,6 +202,62 @@ try { python -m pytest -q -m postgres } finally { Remove-Item Env:NETOPS_TEST_PO
 ```
 
 Stop Uvicorn with Ctrl+C, then run `docker --context desktop-linux compose down` to retain the named volume. Back up the database before a schema rollback. `python -m alembic downgrade base` drops the inventory and history tables.
+
+## Root cause analysis
+
+Use `POST /devices/{device_id}/analysis` with no body after importing the device. In [Swagger UI](http://127.0.0.1:8000/docs), select the analysis operation and supply only the inventory ID. With the local API running, the following PowerShell example reads saved evidence.
+
+```powershell
+$api = 'http://127.0.0.1:8000'
+$report = Invoke-RestMethod "$api/devices/local-linux-1/analysis" -Method Post
+$report | ConvertTo-Json -Depth 8
+$report.evidence | ForEach-Object { Invoke-RestMethod "$api/diagnostics/$($_.run_id)" }
+```
+
+The endpoint returns 404 for an unregistered ID, 422 for extra inputs, and 200 with missing information for an empty or stale history. It does not initiate checks, store a new run, execute suggested commands or change device configuration.
+
+### How to read a report
+
+1. The repository reads up to 20 records for one device, newest completion first, and closes the session. The offline rules in `backend/analysis.py` use only checks from the last 15 minutes. They ignore future timestamps.
+2. `evidence` identifies observed outcomes by run ID and completion time. `possible_root_causes` links each hypothesis to supporting IDs, severity, confidence and a suggested check. `recommended_steps` and `missing_information` summarize what an operator can verify. Severity indicates troubleshooting priority. Confidence describes support for the hypotheses and is qualitative.
+3. The rules distinguish name resolution errors, connection refusals, timeouts, SSH authentication and host-key errors, packet loss, delay, interface state and route changes. Any reported loss and a mean ICMP round-trip time of at least 100 ms are investigation thresholds. They are not device-specific service guarantees.
+4. More recent outcomes take precedence. Conflicting evidence lowers confidence and disables external interpretation. A silent ping alone cannot establish a device outage. A previously observed IPv4 default route disappearing from a complete later snapshot warrants review. A network may intentionally operate without a default route.
+
+### Example scenarios
+
+These examples use synthetic persisted records from the offline tests. IDs refer to the example records only.
+
+| Recent evidence | Analysis | Recommended check |
+| --- | --- | --- |
+| #31 no ICMP reply, #32 TCP timeout | High severity, medium confidence. Filtering, a path outage or device unavailability could explain both failures. | Check management routing and reachability from a trusted location. |
+| #47 no ICMP reply, #48 TCP success | Warning, low confidence. TCP reached a listener despite ICMP silence. | Review ICMP policy and the return path. |
+| #71 IPv4 default present, #72 complete table with only a connected prefix | Warning, medium confidence. Destinations without a specific route may have lost connectivity. | Confirm whether the previous default route is still required. |
+
+### SSH evidence and privacy
+
+`network/ssh_parsing.py` handles existing Linux and SONiC commands inside the worker. It adds selected interface states, addresses, IPv4 prefixes, gateways, kernel or build version, SONiC commit prefix and uptime in minutes to the existing JSON result. No database migration or backfill is required. Local IP addresses and routes are operationally sensitive. Protect database access.
+
+- Administrative state comes from explicit link flags. Linux brief address output normally leaves it unknown. The parser ignores MACs, hostnames, arbitrary configuration, stderr and free text.
+- Parsing is limited to 32,768 characters, 64 nonempty lines, 512 characters per line and eight addresses per interface. Recognized fields in partial results may support positive observations. Missing routes require complete snapshots.
+- Unsupported platforms, truncated output and partially recognized rows are flagged. Unrecognized output retains the same metadata-only format as older records. Analysis reports these gaps. Cisco IOS structured parsing, custom interface names, multipath routes and localized output have limited or no support.
+
+### Optional model-assisted summary
+
+The default `source` is `deterministic`. Offline analysis needs no key or internet access. To explicitly enable external requests, set the following in the ignored `.env` or process environment and restart the local API. Only enable an endpoint you trust. Requests may incur provider charges.
+
+| Setting | Purpose |
+| --- | --- |
+| `NETOPS_LLM_ENABLED` | Set to `true` to opt in. Defaults to `false`. |
+| `NETOPS_LLM_ENDPOINT` | Full Chat Completions endpoint. Defaults to `https://api.openai.com/v1/chat/completions`. Remote providers require HTTPS. HTTP is restricted to loopback. |
+| `NETOPS_LLM_MODEL` | Required model name supporting JSON object responses and `max_completion_tokens`. |
+| `NETOPS_LLM_API_KEY` | Required provider key, supplied through a protected environment. Never add it to the example file. |
+| `NETOPS_LLM_TIMEOUT` | Socket timeout in seconds, from 0.5 to 15, default 5. This is not an overall HTTP deadline. |
+
+The provider receives up to four candidate explanations with locally generated observations, possible causes, priorities and checks. Device identifiers, timestamps, addresses, credentials, topology details, record IDs and raw diagnostic text are excluded from the model input. The provider key is used only for HTTP authentication.
+
+The model selects and orders supplied sentences to explain the evidence. The API checks each sentence against the allowed observations, hypotheses and matching actions. An accepted summary sets `source` to `llm_assisted`. The local engine retains control of evidence IDs, severity, confidence and recommendations. Empty, conflicting or unsupported evidence, provider failures and invalid responses use the deterministic report. Requests are limited to 8 KiB and responses to 16 KiB with a 300-token completion budget. There are no redirects or automatic retries.
+
+Run `python -m pytest tests/test_ssh_parsing.py tests/test_analysis.py tests/test_analysis_api.py` for synthetic parser, correlation, API and mock provider scenarios. No live lab or paid provider is required.
 
 ## Continuous Integration
 

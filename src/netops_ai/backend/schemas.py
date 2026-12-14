@@ -64,3 +64,39 @@ class RunRead(BaseModel):
     duration_ms: float
     started_at: Timestamp
     completed_at: Timestamp
+
+
+Severity = Literal["unknown", "info", "warning", "high"]
+Confidence = Literal["low", "medium", "high"]
+
+
+class AnalysisRequest(BaseModel):
+    """Optional empty body. Targets and evidence always come from the database."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Observation(BaseModel):
+    run_id: int
+    completed_at: Timestamp
+    observation: str
+
+
+class Hypothesis(BaseModel):
+    cause: str
+    evidence_ids: list[int]
+    confidence: Confidence
+    severity: Severity
+    recommended_step: str
+
+
+class Analysis(BaseModel):
+    source: Literal["deterministic", "llm_assisted"] = "deterministic"
+    conflicting_evidence: bool
+    summary: str
+    severity: Severity
+    confidence: Confidence
+    evidence: list[Observation]
+    possible_root_causes: list[Hypothesis]
+    recommended_steps: list[str]
+    missing_information: list[str]

@@ -4,8 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
+from netops_ai.backend.analysis import analyze
+from netops_ai.backend.provider import configured_provider, explain
 from netops_ai.backend.repository import Repository
 from netops_ai.backend.schemas import (
+    Analysis,
+    AnalysisRequest,
     DeviceRead,
     DiagnosticRequest,
     HistoryQuery,
@@ -18,6 +22,7 @@ from netops_ai.backend.service import Busy, DiagnosticService, UnsupportedDiagno
 def routes(repository: Repository) -> APIRouter:
     router = APIRouter()
     service = DiagnosticService(repository)
+    provider = configured_provider()
 
     @router.get("/health")
     def health() -> dict[str, str]:
@@ -48,6 +53,16 @@ def routes(repository: Repository) -> APIRouter:
         if result is None:
             raise HTTPException(404, "Device not found.")
         return result
+
+    @router.post("/devices/{device_id}/analysis")
+    def analysis(device_id: str, request: Request, body: AnalysisRequest | None = None) -> Analysis:
+        """Analyze stored checks only. No diagnostics or device changes are performed."""
+        if request.query_params:
+            raise HTTPException(422, "Analysis accepts only the registered device ID.")
+        runs = repository.recent(device_id)
+        if runs is None:
+            raise HTTPException(404, "Device not found.")
+        return explain(analyze(runs), provider)
 
     @router.get("/diagnostics")
     def history(page: Annotated[HistoryQuery, Query()]) -> list[RunRead]:
