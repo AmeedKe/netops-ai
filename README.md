@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 4 (`v0.1.0`) — Package foundation, GitHub Actions CI, Network Connectivity Engine, ICMP diagnostics, concurrent batch checks, and read-only SSH automation with JSON device inventory and environment configuration are implemented. FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
+> **Project status:** Phase 5 (`v0.1.0`) adds a [two-node Docker SSH lab](labs/docker/README.md) for manual diagnostics and a [Containerlab topology](labs/containerlab/README.md) prepared for Linux deployment. The Containerlab topology has not been deployed or verified.
 
 ---
 
@@ -23,7 +23,8 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 - **Language & Packaging:** Python 3.11+ (targeting Python 3.12 in container/CI runtime), `setuptools`, `pyproject.toml`
 - **Runtime Dependencies:** `paramiko`
 - **Testing & Quality:** `pytest`, `ruff`
-- **Planned Core Stack:** FastAPI, PostgreSQL, Docker, Containerlab, GitHub Actions, LLM provider integration
+- **Lab & CI:** Docker Compose, GitHub Actions, optional Containerlab topology
+- **Planned Core Stack:** FastAPI, PostgreSQL, LLM provider integration
 
 ## Development Roadmap
 
@@ -34,12 +35,12 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 4. **ICMP Diagnostics & Concurrent Batch Testing:** OS-native IPv4 `ping` checks (`check_ping`, `PingResult`, `PingStatus`) for Windows and Linux, plus thread-pool batch execution (`run_tcp_checks`, `run_ping_checks`, `TcpCheckRequest`, `PingCheckRequest`).
 5. **Configuration & Logging:** Environment-based `SshSettings` and `resolve_credentials()` loader (no hardcoded secrets) and standard Python logging.
 6. **Secure SSH Automation & Device Inventory:** `SshClient` Protocol, `ParamikoSshClient` with `RejectPolicy` + `known_hosts`, bounded read-only diagnostic commands (`DiagnosticCommand`), and JSON `load_inventory()` validation.
+7. **Network lab:** Two Ubuntu 24.04 SSH nodes on localhost ports 2223 and 2224, a manual smoke test outside pytest and CI, and a separate point-to-point Containerlab definition.
 
 ### Planned
-7. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-8. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
-9. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
-10. **Containerization & Lab:** Dockerfile and Containerlab test topology.
+8. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
+9. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
+10. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
 
 ## Usage Examples
 
