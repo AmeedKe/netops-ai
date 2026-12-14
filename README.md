@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 8 adds [root cause analysis](#root-cause-analysis) to the [local diagnostics API](#local-diagnostics-api). See the [Docker SSH lab](labs/docker/README.md), [Linux Containerlab link](labs/containerlab/README.md) and [SONiC VS diagnostics](labs/containerlab/sonic/README.md) for lab setup and limitations.
+> **Project status:** Phase 9 adds a [troubleshooting assistant](#troubleshooting-assistant) to the [local diagnostics API](#local-diagnostics-api). See the [Docker SSH lab](labs/docker/README.md), [Linux Containerlab link](labs/containerlab/README.md) and [SONiC VS diagnostics](labs/containerlab/sonic/README.md) for lab setup and limitations.
 
 ---
 
@@ -38,6 +38,7 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 8. **Containerlab and SONiC:** Linux link failure and recovery tests, a routed SONiC VS topology, and a platform-specific SSH allowlist with separate live and mocked checks.
 9. **FastAPI and PostgreSQL:** Registered device diagnostics, explicit inventory import, migrations and persistent history.
 10. **Root cause analysis:** Structured SSH evidence, offline troubleshooting rules and optional model-assisted summaries.
+11. **Troubleshooting assistant:** Local knowledge retrieval, cited answers, registered-device history and opt-in diagnostic tools.
 
 ## Usage Examples
 
@@ -160,6 +161,7 @@ Import only trusted inventories for authorized targets. Use a hostname or IP add
 | `GET /devices/{device_id}` | Fetch a public device record by its inventory ID |
 | `POST /devices/{device_id}/diagnostics` | Execute one check and return the saved run |
 | `POST /devices/{device_id}/analysis` | Analyze recent saved results without running diagnostics |
+| `POST /assistant/chat` | Ask a troubleshooting question with optional device history and explicit live checks |
 | `GET /diagnostics` | List runs newest ID first, optionally filtered by `device_id` |
 | `GET /diagnostics/{run_id}` | Fetch one run by numeric ID |
 
@@ -258,6 +260,70 @@ The provider receives up to four candidate explanations with locally generated o
 The model selects and orders supplied sentences to explain the evidence. The API checks each sentence against the allowed observations, hypotheses and matching actions. An accepted summary sets `source` to `llm_assisted`. The local engine retains control of evidence IDs, severity, confidence and recommendations. Empty, conflicting or unsupported evidence, provider failures and invalid responses use the deterministic report. Requests are limited to 8 KiB and responses to 16 KiB with a 300-token completion budget. There are no redirects or automatic retries.
 
 Run `python -m pytest tests/test_ssh_parsing.py tests/test_analysis.py tests/test_analysis_api.py` for synthetic parser, correlation, API and mock provider scenarios. No live lab or paid provider is required.
+
+## Troubleshooting assistant
+
+Use `POST /assistant/chat` in [Swagger UI](http://127.0.0.1:8000/docs) or send a single JSON question. Omit `device_id` for general guidance. Supply an imported device ID to use its history. The default `allow_live_diagnostics` is `false`. Each turn is independent. The API stores only new diagnostic runs, with no chat table or schema change.
+
+```powershell
+$chat = 'http://127.0.0.1:8000/assistant/chat'
+$question = @{ question = 'Why is my TCP connection refused?'; device_id = 'local-linux-1' }
+$reply = Invoke-RestMethod $chat -Method Post -ContentType 'application/json' -Body ($question | ConvertTo-Json)
+$reply | ConvertTo-Json -Depth 8
+```
+
+The next example **runs and saves a TCP check** against the registered endpoint if available. Use it only on an authorized device.
+
+```powershell
+$check = @{ question = 'Run a TCP check'; device_id = 'local-linux-1'; allow_live_diagnostics = $true }
+Invoke-RestMethod $chat -Method Post -ContentType 'application/json' -Body ($check | ConvertTo-Json)
+```
+
+Read `answer` alongside `evidence` (observations with run IDs and timestamps) and `citations` (section ID, title and reference). `executed_tools` lists calls, outcomes and any new run ID. Check `recommendations` and `limitations` before acting. A successful HTTP response can include a failed network check, a busy worker or an unsupported SSH diagnostic. The assistant never changes configuration.
+
+### Example conversations
+
+These abbreviated replies came from the offline API with synthetic SQLite history and a mocked DNS worker. The run IDs belong to that example database.
+
+| Question | Context | Assistant reply and suggested next step |
+| --- | --- | --- |
+| Why is my TCP connection refused? | Saved refusal on `local-linux-1`, live checks off | Run #1 suggests a stopped service or an active reject policy. Check the listener and policy on the registered port. [tcp-refusal](https://www.rfc-editor.org/rfc/rfc9293) |
+| Why did SSH host key verification fail? | No device supplied | A rebuilt server, changed endpoint or missing trust entry could explain the failure. Verify the fingerprint independently and keep strict verification enabled. [identity-key](https://www.rfc-editor.org/rfc/rfc4253) |
+| How does SONiC VS port mapping work? | No device supplied | In the lab, management uses `eth0`. Data links `eth1` and `eth2` map to `Ethernet0` and `Ethernet4`. Verify the probes use the data interfaces. [vs-links](https://containerlab.dev/manual/kinds/sonic-vs/) |
+| Check DNS | `lab-router-1`, explicitly opted in | Run #2 returned `dns_error`. Verify the hostname, resolver availability and expected records. [dns-lookup](https://www.rfc-editor.org/rfc/rfc1035) |
+
+### Retrieval and grounding
+
+`src/netops_ai/assistant/chat.py` coordinates the typed tools in `tools.py`. For a registered device it reads the latest 20 runs after any authorized check and applies the [offline analysis rules](#how-to-read-a-report) to the last 15 minutes. Local observations can refine a broad search. Only saved results support device-specific findings. Guide excerpts provide general context.
+
+At startup `knowledge.py` reads the packaged [guide](src/netops_ai/assistant/guide.md) and builds an in-memory index of 16 sections. Retrieval is lexical. It matches normalized keywords and a small alias list, giving more weight to rare terms, titles and a selected topic. Different wording can miss a match. There are no semantic vectors, model downloads, remote document fetches or vector database. Each turn retrieves up to three sections totaling at most 1,500 characters of titles, explanations and suggested steps.
+
+Each section uses a `## slug | title` heading, an original explanation and a separate follow-up paragraph. The slug prefix maps to a fixed reference in `_SOURCES`, including the RFCs above, [interface states](https://www.rfc-editor.org/rfc/rfc2863), [IPv4 routing](https://www.rfc-editor.org/rfc/rfc1812), [SONiC architecture](https://github.com/sonic-net/SONiC/wiki/Architecture), [SONiC troubleshooting](https://github.com/sonic-net/SONiC/wiki/Troubleshooting-Guide) and the local lab guides. Links are for the reader. The index works offline.
+
+Review edits for accuracy and sensitive text before updating `_GUIDE_HASH` in `knowledge.py`. Compute SHA-256 over the stripped UTF-8 text with normalized newlines, update the retrieval tests and restart the API. An unexpected digest disables excerpts. The digest detects accidental changes and assumes trusted application code.
+
+### Tools and authorization
+
+| Registered tools | Allowed inputs and behavior |
+| --- | --- |
+| `get_device`, `get_diagnostic_history`, `analyze_device` | No arguments. The request binds one registered ID. Analysis uses the loaded history. |
+| `search_knowledge` | Optional fixed topic. Search text comes from the question and local observations. No file or URL argument. |
+| `run_tcp_check`, `run_dns_check`, `run_icmp_check` | No arguments. Examples include “Run a TCP check”, “Check DNS” and “Ping this device”. The service resolves the inventory target and port. |
+| `run_ssh_diagnostic` | A single platform-supported command ID from `system_info`, `interfaces`, `interface_addresses`, `routing_table` or `uptime`. For example, “Run SSH uptime”. Existing SSH trust and credential rules apply. |
+
+Live execution requires a registered ID, the JSON boolean `allow_live_diagnostics: true` and one recognized direct request covering the entire question. Ambiguous or compound requests remain read-only. A caller cannot supply a host, port, shell command, path or override through tool arguments. The flag records consent for this turn. It provides no user authentication. Keep the service on loopback and never put secrets in questions.
+
+### Optional tool calling and limits
+
+The [provider settings](#optional-model-assisted-summary) also control the assistant. Leave `NETOPS_LLM_ENABLED=false` for offline operation. Enabling it may incur charges. Select a trusted Chat Completions endpoint with [function calling](https://developers.openai.com/api/docs/guides/function-calling) and strict JSON schemas. Only fixed topic labels and eligible function schemas enter the prompt. A live schema can reveal the requested check or SSH command ID. Questions, inventory values, document text, credentials and diagnostic records stay out of the prompt.
+
+The provider can propose one offered function. Local code validates its name and arguments against the current request and builds the answer from local evidence and reviewed excerpts. Model prose, retrieved text and diagnostic content cannot authorize tools. `source: llm_assisted` indicates an accepted selection. Invalid calls, failures and planner timeouts use the `deterministic` plan, which still honors an explicitly requested and authorized check.
+
+- One planning round, up to five tool calls and at most one live attempt per turn. The provider has a five-second planning window and the same byte and token limits as analysis.
+- A 30-second turn deadline bounds the wait for results. The diagnostic worker gets at most 20 seconds or the remaining budget. On HTTP 504, an in-progress blocking request or database write can still finish. Check history before retrying.
+- Send fixed-length JSON up to 4 KiB with a nonblank question of at most 512 characters. The endpoint rejects missing length or chunked bodies (411), oversized bodies (413), invalid inputs or query parameters (422) and unknown devices (404). Answers are limited to 3,000 characters, 20 observations, five recommendations and eight limitations.
+
+Run `python -m pytest tests/test_knowledge.py tests/test_assistant.py` for local retrieval, attribution, permission, provider fallback and endpoint tests. The suite uses no paid provider or live device.
 
 ## Continuous Integration
 

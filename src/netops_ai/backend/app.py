@@ -46,6 +46,12 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def protect_errors(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        if request.method == "POST" and request.url.path.rstrip("/") == "/assistant/chat":
+            length = request.headers.get("content-length", "")
+            if "transfer-encoding" in request.headers or not length.isdecimal():
+                return error(411, "A fixed request length is required.")
+            if len(length) > 5 or int(length) > 4096:
+                return error(413, "Assistant request too large.")
         # Catch before the ASGI server can log exceptions with connection details.
         try:
             return await call_next(request)

@@ -61,14 +61,16 @@ def _worker_environment(target: DeviceTarget, request: DiagnosticRequest) -> dic
     return {key: os.environ[key] for key in names if key in os.environ}
 
 
-def execute(target: DeviceTarget, request: DiagnosticRequest) -> tuple[str, dict[str, Any]]:
+def execute(
+    target: DeviceTarget, request: DiagnosticRequest, *, timeout: float = DEADLINE_SECONDS
+) -> tuple[str, dict[str, Any]]:
     # A subprocess deadline also bounds system resolver calls, which have no Python timeout.
     try:
         output = run_worker(
             [sys.executable, "-m", "netops_ai.backend.worker"],
             payload=json.dumps([asdict(target), request.model_dump(mode="json")]).encode(),
             env=_worker_environment(target, request),
-            timeout=DEADLINE_SECONDS,
+            timeout=timeout,
         )
         status, metrics = json.loads(output)
         return status, metrics
@@ -83,7 +85,9 @@ class DiagnosticService:
         self.repository = repository
         self.slots = BoundedSemaphore(MAX_CONCURRENT)
 
-    def run(self, device_id: str, request: DiagnosticRequest) -> RunRead | None:
+    def run(
+        self, device_id: str, request: DiagnosticRequest, *, deadline: float | None = None
+    ) -> RunRead | None:
         registered = self.repository.target(device_id)
         if registered is None:
             return None
@@ -101,7 +105,13 @@ class DiagnosticService:
         try:
             started_at = datetime.now(UTC)
             start = monotonic()
-            status, result = execute(target, request)
+            if deadline is None:
+                status, result = execute(target, request)
+            else:
+                remaining = deadline - start
+                if remaining <= 0:
+                    raise TimeoutError
+                status, result = execute(target, request, timeout=min(DEADLINE_SECONDS, remaining))
             duration_ms = (monotonic() - start) * 1000
             completed_at = datetime.now(UTC)
         finally:
