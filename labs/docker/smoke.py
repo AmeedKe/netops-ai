@@ -9,8 +9,8 @@ from pathlib import Path
 
 from netops_ai.config import ConfigurationError, load_ssh_settings, resolve_credentials
 from netops_ai.network import (
+    ALLOWED_DIAGNOSTIC_COMMANDS,
     ConnectionStatus,
-    DiagnosticCommand,
     PingStatus,
     SshStatus,
     check_ping,
@@ -63,7 +63,7 @@ def main() -> int:
             continue
 
         credentials = resolve_credentials(device.credential_ref, device.username)
-        for command in DiagnosticCommand:
+        for command in ALLOWED_DIAGNOSTIC_COMMANDS[device.platform]:
             result = run_device_diagnostic(device, command, settings, credentials)
             status = "truncated" if result.truncated else result.status
             print(f"{device.device_id} SSH {command.value}: {status}")

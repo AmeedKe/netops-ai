@@ -12,6 +12,7 @@ class DevicePlatform(StrEnum):
 
     LINUX = "linux"
     CISCO_IOS = "cisco_ios"
+    SONIC = "sonic"
 
 
 class DiagnosticCommand(StrEnum):
@@ -19,6 +20,7 @@ class DiagnosticCommand(StrEnum):
 
     SYSTEM_INFO = "system_info"
     INTERFACES = "interfaces"
+    INTERFACE_ADDRESSES = "interface_addresses"
     ROUTING_TABLE = "routing_table"
     UPTIME = "uptime"
 

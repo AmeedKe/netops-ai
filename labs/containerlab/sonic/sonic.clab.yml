@@ -1,0 +1,32 @@
+name: netopsai-sonic
+
+topology:
+  nodes:
+    sw1:
+      kind: sonic-vs
+      image: docker-sonic-vs:202511-1305966
+      image-pull-policy: Never
+      memory: 1GiB
+      ports:
+        - "127.0.0.1:2225:2225"
+    h1:
+      kind: linux
+      image: alpine:3.22
+      memory: 64MiB
+      cmd: tail -f /dev/null
+      exec:
+        - ip addr add 192.0.2.2/30 dev eth1
+        - ip link set eth1 up
+        - ip route add 192.0.2.4/30 via 192.0.2.1
+    h2:
+      kind: linux
+      image: alpine:3.22
+      memory: 64MiB
+      cmd: tail -f /dev/null
+      exec:
+        - ip addr add 192.0.2.6/30 dev eth1
+        - ip link set eth1 up
+        - ip route add 192.0.2.0/30 via 192.0.2.5
+  links:
+    - endpoints: ["h1:eth1", "sw1:eth1"]
+    - endpoints: ["h2:eth1", "sw1:eth2"]

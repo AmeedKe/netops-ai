@@ -230,5 +230,12 @@ __marimo__/
 secrets/
 clab-*/
 *.clab.yml.bak
+/labs/containerlab/**/client
+/labs/containerlab/**/client.pub
+/labs/containerlab/**/known_hosts
+/labs/containerlab/**/netops-host
+/labs/containerlab/**/netops-host.pub
+/labs/containerlab/**/docker-sonic-vs.gz
+/labs/containerlab/**/docker-sonic-vs-*.gz
 .DS_Store
 Thumbs.db

@@ -1,0 +1,12 @@
+{
+  "devices": [
+    {
+      "device_id": "sw1",
+      "host": "127.0.0.1",
+      "port": 2225,
+      "platform": "sonic",
+      "username": "netops",
+      "credential_ref": "sonic_lab"
+    }
+  ]
+}
