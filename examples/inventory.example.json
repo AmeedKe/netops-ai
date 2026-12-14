@@ -1,0 +1,20 @@
+{
+  "devices": [
+    {
+      "device_id": "local-linux-1",
+      "host": "127.0.0.1",
+      "port": 2222,
+      "platform": "linux",
+      "username": "netops",
+      "credential_ref": "LOCAL_LINUX"
+    },
+    {
+      "device_id": "lab-router-1",
+      "host": "192.0.2.10",
+      "port": 22,
+      "platform": "cisco_ios",
+      "username": "readonly",
+      "credential_ref": "LAB_ROUTER_1"
+    }
+  ]
+}
