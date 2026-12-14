@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Initial package foundation (`v0.1.0`). Networking, API, database, and AI troubleshooting modules will be added incrementally.
+> **Project status:** Phase 2 (`v0.1.0`) — Package foundation, GitHub Actions CI, and the standard-library Network Connectivity Engine are implemented. SSH, FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
 
 ---
 
@@ -26,14 +26,38 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 
 ## Development Roadmap
 
-1. **Project Foundation:** `src/` package layout, `pyproject.toml`, `.gitignore`, smoke test, and documentation.
-2. **Continuous Integration (Current):** GitHub Actions workflow running `ruff` and `pytest` across Python 3.11 and 3.12.
-3. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
-4. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
-5. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-6. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
-7. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
-8. **Containerization & Lab:** Dockerfile and Containerlab test topology.
+### Implemented
+1. **Project Foundation:** `src/` package layout, `pyproject.toml`, `.gitignore`, `.gitattributes`, smoke test, and documentation.
+2. **Continuous Integration:** GitHub Actions workflow running `ruff` and `pytest` across Python 3.11 and 3.12.
+3. **Network Connectivity Engine:** TCP reachability checks (`check_tcp`), DNS resolution (`resolve_dns`), typed result models (`TcpCheckResult`, `DnsResolutionResult`, `ConnectionStatus`), input validation, and unit + loopback integration tests.
+
+### Planned
+4. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
+5. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
+6. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
+7. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
+8. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
+9. **Containerization & Lab:** Dockerfile and Containerlab test topology.
+
+## Usage Examples
+
+> **Note:** Only test local or explicitly authorized network targets.
+
+```python
+from netops_ai.network import check_tcp, resolve_dns
+
+dns_result = resolve_dns("localhost")
+print(dns_result.status, dns_result.ipv4_addresses, dns_result.ipv6_addresses)
+
+tcp_result = check_tcp("127.0.0.1", 8080, timeout=2.0)
+print(tcp_result.status, f"{tcp_result.connection_time_ms:.2f} ms", tcp_result.error)
+```
+
+**Known behavior and limitations:**
+- When `host` is a hostname rather than an IP literal, `check_tcp()` performs name resolution via `socket.create_connection()`, so `connection_time_ms` may include resolution time and is not equivalent to ICMP latency.
+- The `socket.create_connection()` `timeout` is not a guaranteed total operation deadline; multiple resolved addresses and name resolution may increase the overall duration.
+- When multiple addresses are attempted, the reported exception may represent only the last failed connection attempt.
+- `resolve_dns()` delegates to `socket.getaddrinfo()`, which uses the operating system's name resolution mechanism (including DNS, local hosts files, and caching).
 
 ## Installation & Local Development
 
