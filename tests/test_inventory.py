@@ -114,7 +114,32 @@ def test_load_inventory_rejects_unexpected_top_level_keys(tmp_path: Path) -> Non
     "overrides",
     [
         {"device_id": ""},
+        {"device_id": "lab/a"},
+        {"device_id": "lab\\a"},
+        {"device_id": "lab%2Fa"},
+        {"device_id": "lab?a"},
+        {"device_id": "lab#a"},
+        {"device_id": "lab a"},
+        {"device_id": "lab\n"},
+        {"device_id": "."},
+        {"device_id": ".."},
         {"host": "bad host"},
+        {"host": " host"},
+        {"host": "admin:sensitive@example.invalid"},
+        {"host": "ssh://admin@example.invalid"},
+        {"host": "admin@example.invalid"},
+        {"host": "example.invalid:22"},
+        {"host": "example.invalid/path"},
+        {"host": "host?query"},
+        {"host": "a..b"},
+        {"host": "-host"},
+        {"host": "host-"},
+        {"host": "x" * 64 + ".invalid"},
+        {"host": "192.0.2.999"},
+        {"host": "127.1"},
+        {"host": "0x7f000001"},
+        {"host": "1234:::abcd"},
+        {"host": "fe80::1%user:sensitive@host"},
         {"port": 0},
         {"port": 70000},
         {"port": True},
@@ -142,8 +167,26 @@ def test_load_inventory_rejects_invalid_device_fields(
     inv_file = tmp_path / "inventory.json"
     inv_file.write_text(json.dumps({"devices": [entry]}), encoding="utf-8")
 
-    with pytest.raises(InventoryError):
+    with pytest.raises(InventoryError) as exc:
         load_inventory(inv_file)
+    assert "sensitive" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "host", ["localhost", "edge-1.example.org.", "192.0.2.1", "2001:db8::1", "fe80::1%eth0"]
+)
+def test_valid_inventory_hosts_and_path_segments(tmp_path: Path, host: str) -> None:
+    entry = {
+        "device_id": "lab-1.core_2~a",
+        "host": host,
+        "port": 22,
+        "platform": "linux",
+        "username": "u",
+        "credential_ref": "R",
+    }
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps({"devices": [entry]}), encoding="utf-8")
+    assert load_inventory(path)["lab-1.core_2~a"].host == host
 
 
 def test_load_inventory_missing_or_malformed_file(tmp_path: Path) -> None:

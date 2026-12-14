@@ -12,10 +12,19 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "paramiko>=3.4",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.10,<3",
+    "sqlalchemy>=2.0,<3",
+    "psycopg[binary]>=3.2,<4",
+    "alembic>=1.14,<2",
+    "uvicorn>=0.32,<1",
+    "python-dotenv>=1,<2",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "httpx2>=2,<3",
+    "starlette>=1.10,<2",
     "pytest>=8.0",
     "ruff>=0.11",
 ]
@@ -26,6 +35,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra"]
+markers = ["postgres: isolated PostgreSQL integration tests (requires NETOPS_TEST_POSTGRES=1)"]
 
 [tool.ruff]
 target-version = "py311"
