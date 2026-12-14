@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 2 (`v0.1.0`) — Package foundation, GitHub Actions CI, and the standard-library Network Connectivity Engine are implemented. SSH, FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
+> **Project status:** Phase 3 (`v0.1.0`) — Package foundation, GitHub Actions CI, Network Connectivity Engine, ICMP diagnostics, and concurrent batch checks are implemented. SSH, FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
 
 ---
 
@@ -30,27 +30,42 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 1. **Project Foundation:** `src/` package layout, `pyproject.toml`, `.gitignore`, `.gitattributes`, smoke test, and documentation.
 2. **Continuous Integration:** GitHub Actions workflow running `ruff` and `pytest` across Python 3.11 and 3.12.
 3. **Network Connectivity Engine:** TCP reachability checks (`check_tcp`), DNS resolution (`resolve_dns`), typed result models (`TcpCheckResult`, `DnsResolutionResult`, `ConnectionStatus`), input validation, and unit + loopback integration tests.
+4. **ICMP Diagnostics & Concurrent Batch Testing:** OS-native IPv4 `ping` checks (`check_ping`, `PingResult`, `PingStatus`) for Windows and Linux, plus thread-pool batch execution (`run_tcp_checks`, `run_ping_checks`, `TcpCheckRequest`, `PingCheckRequest`).
 
 ### Planned
-4. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
-5. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
-6. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-7. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
-8. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
-9. **Containerization & Lab:** Dockerfile and Containerlab test topology.
+5. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
+6. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
+7. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
+8. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
+9. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
+10. **Containerization & Lab:** Dockerfile and Containerlab test topology.
 
 ## Usage Examples
 
 > **Note:** Only test local or explicitly authorized network targets.
 
 ```python
-from netops_ai.network import check_tcp, resolve_dns
+from netops_ai.network import (
+    PingCheckRequest,
+    TcpCheckRequest,
+    check_ping,
+    check_tcp,
+    resolve_dns,
+    run_ping_checks,
+    run_tcp_checks,
+)
 
 dns_result = resolve_dns("localhost")
 print(dns_result.status, dns_result.ipv4_addresses, dns_result.ipv6_addresses)
 
 tcp_result = check_tcp("127.0.0.1", 8080, timeout=2.0)
 print(tcp_result.status, f"{tcp_result.connection_time_ms:.2f} ms", tcp_result.error)
+
+ping_result = check_ping("127.0.0.1", count=2, timeout=1.0)
+print(ping_result.status, ping_result.packet_loss_percent, ping_result.avg_rtt_ms)
+
+tcp_batch = run_tcp_checks([TcpCheckRequest("127.0.0.1", 8080, timeout=1.0)], max_workers=4)
+ping_batch = run_ping_checks([PingCheckRequest("127.0.0.1", count=2, timeout=1.0)], max_workers=4)
 ```
 
 **Known behavior and limitations:**
@@ -58,6 +73,8 @@ print(tcp_result.status, f"{tcp_result.connection_time_ms:.2f} ms", tcp_result.e
 - The `socket.create_connection()` `timeout` is not a guaranteed total operation deadline; multiple resolved addresses and name resolution may increase the overall duration.
 - When multiple addresses are attempted, the reported exception may represent only the last failed connection attempt.
 - `resolve_dns()` delegates to `socket.getaddrinfo()`, which uses the operating system's name resolution mechanism (including DNS, local hosts files, and caching).
+- `check_ping()` currently supports IPv4 literals only; a failed ICMP check (`no_reply` or `timeout`) does not necessarily mean the host is offline (firewalls/ACLs often drop ICMP).
+- `check_ping()` sets `LC_ALL=C` and `LANG=C` on Linux for deterministic output, whereas Windows `ping.exe` follows the OS display language and localized non-English Windows output may return `parse_error`.
 
 ## Installation & Local Development
 
