@@ -12,7 +12,7 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 
 ## Goals
 
-- Build clean, modular, type-checked Python tooling using a `src/` package layout.
+- Build clean, modular, type-annotated Python tooling using a `src/` package layout.
 - Enforce deterministic automated testing (`pytest`) and linting (`ruff`) from day one.
 - Automate network state inspection and verification against local or authorized lab topologies (Containerlab / Docker).
 - Expose structured diagnostics via a FastAPI service backed by PostgreSQL.
@@ -26,13 +26,14 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 
 ## Development Roadmap
 
-1. **Project Foundation (Current):** `src/` package layout, `pyproject.toml`, `.gitignore`, smoke test, and documentation.
-2. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
-3. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
-4. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-5. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
-6. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
-7. **Containerization, Lab & CI:** Dockerfile, Containerlab test topology, and GitHub Actions pipeline.
+1. **Project Foundation:** `src/` package layout, `pyproject.toml`, `.gitignore`, smoke test, and documentation.
+2. **Continuous Integration (Current):** GitHub Actions workflow running `ruff` and `pytest` across Python 3.11 and 3.12.
+3. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
+4. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
+5. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
+6. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
+7. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
+8. **Containerization & Lab:** Dockerfile and Containerlab test topology.
 
 ## Installation & Local Development
 
@@ -67,3 +68,7 @@ pip install -e ".[dev]"
 pytest
 ruff check .
 ```
+
+## Continuous Integration
+
+GitHub Actions CI is configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). On every `push` to any branch and every `pull_request` targeting `main`, it runs on `ubuntu-latest` across a Python `3.11` and `3.12` matrix to install `.[dev]`, lint with `ruff check .`, and run `pytest -v`.
