@@ -4,6 +4,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
+from netops_ai.assistant.chat import ChatResponse, chat
+from netops_ai.assistant.knowledge import KnowledgeIndex
+from netops_ai.assistant.tools import ChatRequest, ToolDenied, UnknownDevice
 from netops_ai.backend.analysis import analyze
 from netops_ai.backend.provider import configured_provider, explain
 from netops_ai.backend.repository import Repository
@@ -23,6 +26,21 @@ def routes(repository: Repository) -> APIRouter:
     router = APIRouter()
     service = DiagnosticService(repository)
     provider = configured_provider()
+    index = KnowledgeIndex()
+
+    @router.post("/assistant/chat")
+    async def assistant(body: ChatRequest, request: Request) -> ChatResponse:
+        """Answer one troubleshooting question. Live device checks require explicit opt-in."""
+        if request.query_params:
+            raise HTTPException(422, "Query parameters are not supported.")
+        try:
+            return await chat(body, service, index, provider)
+        except UnknownDevice:
+            raise HTTPException(404, "Device not found.") from None
+        except ToolDenied:
+            raise HTTPException(422, "Tool request denied.") from None
+        except TimeoutError:
+            raise HTTPException(504, "Assistant time budget exceeded.") from None
 
     @router.get("/health")
     def health() -> dict[str, str]:

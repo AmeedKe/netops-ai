@@ -47,7 +47,7 @@ class ChatProvider:
     api_key: str = field(repr=False)
     timeout: float = 5.0
 
-    def explain(self, evidence: str) -> str:
+    def _completion(self, options: dict[str, object]) -> dict:
         url = urlsplit(self.endpoint)
         if not url.hostname or url.username is not None or url.query or url.fragment:
             raise ValueError("Invalid provider endpoint")
@@ -60,11 +60,7 @@ class ChatProvider:
         body = json.dumps(
             {
                 "model": self.model,
-                "messages": [
-                    {"role": "system", "content": _PROMPT},
-                    {"role": "user", "content": evidence},
-                ],
-                "response_format": {"type": "json_object"},
+                **options,
                 "max_completion_tokens": 300,
             }
         ).encode()
@@ -87,12 +83,63 @@ class ChatProvider:
             raw = response.read(_MAX_RESPONSE + 1)
             if len(raw) > _MAX_RESPONSE:
                 raise ValueError("Response too large")
-            choice = json.loads(raw)["choices"][0]
-            if choice["finish_reason"] != "stop":
-                raise ValueError("Incomplete response")
-            return choice["message"]["content"]
+            return json.loads(raw)["choices"][0]
         finally:
             connection.close()
+
+    def explain(self, evidence: str) -> str:
+        choice = self._completion(
+            {
+                "messages": [
+                    {"role": "system", "content": _PROMPT},
+                    {"role": "user", "content": evidence},
+                ],
+                "response_format": {"type": "json_object"},
+            }
+        )
+        if choice["finish_reason"] != "stop":
+            raise ValueError("Incomplete response")
+        return choice["message"]["content"]
+
+    def choose_tool(self, topics: list[str], tools: list[dict]) -> tuple[str, dict[str, object]]:
+        """Propose one call from locally selected options. Never execute model text."""
+        choice = self._completion(
+            {
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Choose one offered function for the supplied topics. "
+                            "Prefer the most specific matching topic. Return no prose."
+                        ),
+                    },
+                    {"role": "user", "content": json.dumps(topics)},
+                ],
+                "tools": tools,
+                "tool_choice": "required",
+                "parallel_tool_calls": False,
+            }
+        )
+        calls = choice["message"].get("tool_calls")
+        if (
+            choice["finish_reason"] != "tool_calls"
+            or not isinstance(calls, list)
+            or len(calls) != 1
+        ):
+            raise ValueError("Expected one function call")
+        function = calls[0]["function"]
+        name, encoded = function["name"], function["arguments"]
+        if (
+            calls[0]["type"] != "function"
+            or not isinstance(name, str)
+            or not isinstance(encoded, str)
+            or len(encoded) > 256
+        ):
+            raise ValueError("Malformed tool call")
+        arguments = json.loads(encoded)
+        if not isinstance(arguments, dict):
+            raise ValueError("Malformed tool arguments")
+        return name, arguments
 
 
 def configured_provider() -> ChatProvider | None:
