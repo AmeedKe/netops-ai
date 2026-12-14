@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 3 (`v0.1.0`) — Package foundation, GitHub Actions CI, Network Connectivity Engine, ICMP diagnostics, and concurrent batch checks are implemented. SSH, FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
+> **Project status:** Phase 4 (`v0.1.0`) — Package foundation, GitHub Actions CI, Network Connectivity Engine, ICMP diagnostics, concurrent batch checks, and read-only SSH automation with JSON device inventory and environment configuration are implemented. FastAPI, PostgreSQL, Docker, Containerlab, and AI troubleshooting modules are planned.
 
 ---
 
@@ -21,8 +21,9 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 ## Technology Stack
 
 - **Language & Packaging:** Python 3.11+ (targeting Python 3.12 in container/CI runtime), `setuptools`, `pyproject.toml`
+- **Runtime Dependencies:** `paramiko`
 - **Testing & Quality:** `pytest`, `ruff`
-- **Planned Core Stack:** FastAPI, PostgreSQL, SSH automation, Docker, Containerlab, GitHub Actions, LLM provider integration
+- **Planned Core Stack:** FastAPI, PostgreSQL, Docker, Containerlab, GitHub Actions, LLM provider integration
 
 ## Development Roadmap
 
@@ -31,10 +32,10 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 2. **Continuous Integration:** GitHub Actions workflow running `ruff` and `pytest` across Python 3.11 and 3.12.
 3. **Network Connectivity Engine:** TCP reachability checks (`check_tcp`), DNS resolution (`resolve_dns`), typed result models (`TcpCheckResult`, `DnsResolutionResult`, `ConnectionStatus`), input validation, and unit + loopback integration tests.
 4. **ICMP Diagnostics & Concurrent Batch Testing:** OS-native IPv4 `ping` checks (`check_ping`, `PingResult`, `PingStatus`) for Windows and Linux, plus thread-pool batch execution (`run_tcp_checks`, `run_ping_checks`, `TcpCheckRequest`, `PingCheckRequest`).
+5. **Configuration & Logging:** Environment-based `SshSettings` and `resolve_credentials()` loader (no hardcoded secrets) and standard Python logging.
+6. **Secure SSH Automation & Device Inventory:** `SshClient` Protocol, `ParamikoSshClient` with `RejectPolicy` + `known_hosts`, bounded read-only diagnostic commands (`DiagnosticCommand`), and JSON `load_inventory()` validation.
 
 ### Planned
-5. **Configuration & Logging:** Typed settings loader (environment-based, no hardcoded secrets) and structured logging.
-6. **Network Device / SSH Abstraction:** Clean connection interface with mocked unit tests and safe local/lab targets.
 7. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
 8. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
 9. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
@@ -68,6 +69,21 @@ tcp_batch = run_tcp_checks([TcpCheckRequest("127.0.0.1", 8080, timeout=1.0)], ma
 ping_batch = run_ping_checks([PingCheckRequest("127.0.0.1", count=2, timeout=1.0)], max_workers=4)
 ```
 
+#### Read-Only SSH Diagnostics & Inventory
+
+```python
+from netops_ai.config import load_ssh_settings, resolve_credentials
+from netops_ai.network import DiagnosticCommand, load_inventory, run_device_diagnostic
+
+settings = load_ssh_settings()
+inventory = load_inventory("examples/inventory.example.json")
+device = inventory["local-linux-1"]
+creds = resolve_credentials(device.credential_ref, device.username)
+
+ssh_result = run_device_diagnostic(device, DiagnosticCommand.SYSTEM_INFO, settings, creds)
+print(ssh_result.status, ssh_result.exit_status, ssh_result.truncated)
+```
+
 **Known behavior and limitations:**
 - When `host` is a hostname rather than an IP literal, `check_tcp()` performs name resolution via `socket.create_connection()`, so `connection_time_ms` may include resolution time and is not equivalent to ICMP latency.
 - The `socket.create_connection()` `timeout` is not a guaranteed total operation deadline; multiple resolved addresses and name resolution may increase the overall duration.
@@ -75,6 +91,8 @@ ping_batch = run_ping_checks([PingCheckRequest("127.0.0.1", count=2, timeout=1.0
 - `resolve_dns()` delegates to `socket.getaddrinfo()`, which uses the operating system's name resolution mechanism (including DNS, local hosts files, and caching).
 - `check_ping()` currently supports IPv4 literals only; a failed ICMP check (`no_reply` or `timeout`) does not necessarily mean the host is offline (firewalls/ACLs often drop ICMP).
 - `check_ping()` sets `LC_ALL=C` and `LANG=C` on Linux for deterministic output, whereas Windows `ping.exe` follows the OS display language and localized non-English Windows output may return `parse_error`.
+- **SSH security & operational boundaries:** `ParamikoSshClient` enforces `RejectPolicy` against an explicit `known_hosts` file, disables ambient SSH agent/key discovery (`look_for_keys=False`, `allow_agent=False`), drains stdout/stderr concurrently with an absolute `time.monotonic()` deadline, bounds stored output to `max_output_bytes`, and only permits predefined read-only `DiagnosticCommand` values—never arbitrary remote shell execution or configuration changes. Raw credentials and command output are never logged by default.
+- **SSH channel & platform limitations:** Closing an SSH channel locally on deadline expiration does not guarantee termination of the remote process. Additionally, Cisco IOS exec-channel compatibility has not yet been verified against a live Cisco IOS device.
 
 ## Installation & Local Development
 
