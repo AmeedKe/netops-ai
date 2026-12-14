@@ -11,6 +11,21 @@ import pytest
 from netops_ai.network import DevicePlatform, DeviceTarget, InventoryError, load_inventory
 
 
+def test_load_sonic_lab_inventory() -> None:
+    path = Path(__file__).resolve().parents[1] / "labs/containerlab/sonic/inventory.example.json"
+    inventory = load_inventory(path)
+    assert inventory == {
+        "sw1": DeviceTarget(
+            device_id="sw1",
+            host="127.0.0.1",
+            port=2225,
+            platform=DevicePlatform.SONIC,
+            username="netops",
+            credential_ref="sonic_lab",
+        )
+    }
+
+
 def test_load_example_inventory() -> None:
     """Verify examples/inventory.example.json loads and validates cleanly."""
     example_path = Path(__file__).resolve().parents[1] / "examples" / "inventory.example.json"

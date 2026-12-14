@@ -7,6 +7,7 @@ import logging
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -107,6 +108,55 @@ def _make_client_with_channel(channel: MagicMock) -> MagicMock:
     mock_transport.open_session.return_value = channel
     mock_client.get_transport.return_value = mock_transport
     return mock_client
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (DiagnosticCommand.SYSTEM_INFO, "cat /etc/sonic/sonic_version.yml"),
+        (DiagnosticCommand.INTERFACES, "ip -br link show"),
+        (DiagnosticCommand.INTERFACE_ADDRESSES, "ip -br address show"),
+        (DiagnosticCommand.ROUTING_TABLE, "ip -4 route show"),
+        (DiagnosticCommand.UPTIME, "uptime"),
+    ],
+)
+def test_sonic_mocked_diagnostics(
+    tmp_path: Path, command: DiagnosticCommand, expected: str
+) -> None:
+    """Check exact SSH requests and output limits without a switch."""
+    known_hosts = tmp_path / "known_hosts"
+    known_hosts.touch()
+    channel = _make_channel([b"mocked data"])
+    client = _make_client_with_channel(channel)
+    result = run_device_diagnostic(
+        replace(_make_device(), platform=DevicePlatform.SONIC, port=2225),
+        command,
+        _make_settings(known_hosts, max_output_bytes=6),
+        SshCredentials(username="netops", key_filename="test-key"),
+        client_factory=lambda: client,
+    )
+    channel.exec_command.assert_called_once_with(expected)
+    assert isinstance(client.set_missing_host_key_policy.call_args.args[0], paramiko.RejectPolicy)
+    client.load_host_keys.assert_called_once_with(str(known_hosts))
+    assert client.connect.call_args.kwargs["key_filename"] == "test-key"
+    assert result.status is SshStatus.SUCCESS
+    assert result.truncated and result.stdout == "mocked"
+    channel.close.assert_called_once()
+    client.close.assert_called_once()
+
+
+def test_reject_raw_sonic_command_and_unsupported_platform_command(tmp_path: Path) -> None:
+    known_hosts = tmp_path / "known_hosts"
+    known_hosts.touch()
+    client = _make_client_with_channel(_make_channel())
+    config = SshConnectionConfig("127.0.0.1", 2225, known_hosts)
+    with ParamikoSshClient(config, _make_credentials(), client_factory=lambda: client) as ssh:
+        with pytest.raises(ValueError, match="predefined"):
+            ssh.run_diagnostic(DevicePlatform.SONIC, "arbitrary")  # type: ignore[arg-type]
+        for platform in (DevicePlatform.LINUX, DevicePlatform.CISCO_IOS):
+            with pytest.raises(ValueError, match="Unsupported"):
+                ssh.run_diagnostic(platform, DiagnosticCommand.INTERFACE_ADDRESSES)
+        client.get_transport.assert_not_called()
 
 
 def test_run_device_diagnostic_success_and_security_controls(

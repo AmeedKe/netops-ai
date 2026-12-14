@@ -41,6 +41,13 @@ ALLOWED_DIAGNOSTIC_COMMANDS: dict[DevicePlatform, dict[DiagnosticCommand, str]] 
         DiagnosticCommand.ROUTING_TABLE: "show ip route",
         DiagnosticCommand.UPTIME: "show version | include uptime",
     },
+    DevicePlatform.SONIC: {
+        DiagnosticCommand.SYSTEM_INFO: "cat /etc/sonic/sonic_version.yml",
+        DiagnosticCommand.INTERFACES: "ip -br link show",
+        DiagnosticCommand.INTERFACE_ADDRESSES: "ip -br address show",
+        DiagnosticCommand.ROUTING_TABLE: "ip -4 route show",
+        DiagnosticCommand.UPTIME: "uptime",
+    },
 }
 
 
@@ -263,7 +270,11 @@ class ParamikoSshClient:
         if self._client is None:
             raise RuntimeError("SSH client is not connected")
 
-        cmd_str = ALLOWED_DIAGNOSTIC_COMMANDS[platform][command]
+        if not isinstance(command, DiagnosticCommand):
+            raise ValueError("Expected a predefined diagnostic command")
+        cmd_str = ALLOWED_DIAGNOSTIC_COMMANDS[platform].get(command)
+        if cmd_str is None:
+            raise ValueError(f"Unsupported diagnostic {command.value} for {platform.value}")
         start = time.monotonic()
         deadline = start + self._config.command_timeout
         channel: paramiko.Channel | None = None

@@ -2,7 +2,7 @@
 
 AI-powered network automation, testing, and troubleshooting platform built with Python.
 
-> **Project status:** Phase 5 (`v0.1.0`) adds a [two-node Docker SSH lab](labs/docker/README.md) for manual diagnostics and a [Containerlab topology](labs/containerlab/README.md) prepared for Linux deployment. The Containerlab topology has not been deployed or verified.
+> **Project status:** Phase 6 (`v0.1.0`) includes a [two-node Docker SSH lab](labs/docker/README.md), a [Linux Containerlab link](labs/containerlab/README.md) validated on Ubuntu WSL2 and [SONiC VS diagnostics](labs/containerlab/sonic/README.md). See the lab guides for live results and limitations.
 
 ---
 
@@ -36,11 +36,12 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 5. **Configuration & Logging:** Environment-based `SshSettings` and `resolve_credentials()` loader (no hardcoded secrets) and standard Python logging.
 6. **Secure SSH Automation & Device Inventory:** `SshClient` Protocol, `ParamikoSshClient` with `RejectPolicy` + `known_hosts`, bounded read-only diagnostic commands (`DiagnosticCommand`), and JSON `load_inventory()` validation.
 7. **Network lab:** Two Ubuntu 24.04 SSH nodes on localhost ports 2223 and 2224, a manual smoke test outside pytest and CI, and a separate point-to-point Containerlab definition.
+8. **Containerlab and SONiC:** Linux link failure and recovery tests, a routed SONiC VS topology, and a platform-specific SSH allowlist with separate live and mocked checks.
 
 ### Planned
-8. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
-9. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
-10. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
+9. **Automated Network Checks & Diagnostics:** Deterministic health/state parsers and verification rules.
+10. **FastAPI & PostgreSQL Persistence:** REST API endpoints and database models/migrations.
+11. **AI Troubleshooting Layer:** Provider-agnostic LLM analysis over collected telemetry.
 
 ## Usage Examples
 
