@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
 
 from netops_ai.network.ssh_models import DevicePlatform
 
 _CREDENTIAL_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_DEVICE_ID_RE = re.compile(r"[A-Za-z0-9._~-]+")
+_HOST_LABEL_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+_NUMERIC_LABEL_RE = re.compile(r"(?:[0-9]+|0[xX][0-9a-fA-F]+)")
 _ALLOWED_TOP_LEVEL_KEYS = frozenset({"devices"})
 _ALLOWED_DEVICE_KEYS = frozenset(
     {"device_id", "host", "port", "platform", "username", "credential_ref"}
@@ -41,6 +45,30 @@ def _require_non_empty_str(entry: dict[str, Any], key: str, index: int) -> str:
     return value.strip()
 
 
+def _valid_host(host: str) -> bool:
+    """Accept IP literals or DNS names without URL components or inline credentials."""
+    try:
+        address = ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if address.version == 6 and "%" in host:
+            return bool(re.fullmatch(r"[A-Za-z0-9_.-]+", host.partition("%")[2]))
+        return True
+
+    try:
+        name = host.encode("idna").decode("ascii").removesuffix(".")
+    except UnicodeError:
+        return False
+    labels = name.split(".")
+    # Do not let invalid IPs or abbreviated numeric addresses fall back to DNS.
+    return (
+        len(name) <= 253
+        and all(_HOST_LABEL_RE.fullmatch(label) for label in labels)
+        and not all(_NUMERIC_LABEL_RE.fullmatch(label) for label in labels)
+    )
+
+
 def _validate_device_entry(raw: Any, index: int) -> DeviceTarget:
     """Validate a single raw JSON device object and return a DeviceTarget."""
     if not isinstance(raw, dict):
@@ -48,14 +76,18 @@ def _validate_device_entry(raw: Any, index: int) -> DeviceTarget:
 
     extra_keys = sorted(set(raw.keys()) - _ALLOWED_DEVICE_KEYS)
     if extra_keys:
-        raise InventoryError(
-            f"devices[{index}] contains unexpected fields: {extra_keys}"
-        )
+        raise InventoryError(f"devices[{index}] contains unexpected fields: {extra_keys}")
 
     device_id = _require_non_empty_str(raw, "device_id", index)
+    if (
+        device_id != raw["device_id"]
+        or device_id in {".", ".."}
+        or not _DEVICE_ID_RE.fullmatch(device_id)
+    ):
+        raise InventoryError(f"devices[{index}].device_id must be a URL-safe path segment")
     host = _require_non_empty_str(raw, "host", index)
-    if any(ch.isspace() for ch in host):
-        raise InventoryError(f"devices[{index}].host must not contain whitespace")
+    if host != raw["host"] or not _valid_host(host):
+        raise InventoryError(f"devices[{index}].host must be a hostname or IP address")
 
     port = raw.get("port")
     if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):

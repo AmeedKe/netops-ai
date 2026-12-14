@@ -37,3 +37,24 @@ jobs:
 
       - name: Run pytest test suite
         run: python -m pytest -v
+
+  postgres:
+    name: PostgreSQL migrations and persistence
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - name: Test an isolated database
+        env:
+          NETOPS_TEST_POSTGRES: "1"
+        run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          trap 'docker compose down --volumes' EXIT
+          docker compose up -d --wait db
+          python -m pytest -v -m postgres
