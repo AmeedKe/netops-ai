@@ -10,11 +10,13 @@ from netops_ai.config import ConfigurationError, load_ssh_settings, resolve_cred
 from netops_ai.network import (
     DevicePlatform,
     DeviceTarget,
+    SshStatus,
     check_ping,
     check_tcp,
     resolve_dns,
     run_device_diagnostic,
 )
+from netops_ai.network.ssh_parsing import parse_ssh
 
 
 def diagnose(target: DeviceTarget, request: DiagnosticRequest) -> tuple[str, dict[str, Any]]:
@@ -46,7 +48,13 @@ def diagnose(target: DeviceTarget, request: DiagnosticRequest) -> tuple[str, dic
     except ConfigurationError:
         return "configuration_error", {}
     ssh = run_device_diagnostic(target, request.command, settings, credentials)
-    return ssh.status.value, {"exit_status": ssh.exit_status, "truncated": ssh.truncated}
+    metrics: dict[str, Any] = {"exit_status": ssh.exit_status, "truncated": ssh.truncated}
+    if ssh.status == SshStatus.SUCCESS:
+        parsed = parse_ssh(target.platform, request.command, ssh.stdout, truncated=ssh.truncated)
+        # Keep the legacy metadata-only representation when no fields are recognized.
+        if parsed["parse_status"] != "unrecognized":
+            metrics.update(parsed)
+    return ssh.status.value, metrics
 
 
 if __name__ == "__main__":
