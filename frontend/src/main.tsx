@@ -22,15 +22,7 @@ import {
   Radar,
   X,
 } from 'lucide-react'
-import {
-  api,
-  ApiError,
-  useRefresh,
-  Environment,
-  initialize,
-  localSimulation,
-  type Mode,
-} from './api'
+import { useHealth, useRefresh, Environment, initialize, localSimulation, type Mode } from './api'
 import { Loading, ErrorBox } from './common'
 import { Devices, DeviceDetail, Diagnostics, RunDetail } from './Diagnostics'
 import { Analysis, Assistant } from './Intelligence'
@@ -73,13 +65,7 @@ function Layout({ mode, discovery }: Mode) {
   const location = useLocation()
   const refresh = useRefresh()
   const fetching = useIsFetching()
-  const health = useQuery({
-    queryKey: ['health'],
-    queryFn: () => api<{ status: string }>('/health'),
-    refetchInterval: 30000,
-  })
-  const db = health.isSuccess
-  const online = db || (health.error instanceof ApiError && health.error.status === 503)
+  const { checking, connected, apiOnline } = useHealth(simulated)
   const title = pages.find((l) => l.path === '/' + location.pathname.split('/')[1])?.title
   return (
     <div
@@ -127,17 +113,17 @@ function Layout({ mode, discovery }: Mode) {
           <div className="health">
             <div className="eyebrow">System health</div>
             {(simulated
-              ? [['Simulator', online]]
+              ? [['Simulator', connected]]
               : [
-                  ['Backend API', online],
-                  ['Database', db],
+                  ['Backend API', apiOnline],
+                  ['Database', connected],
                 ]
             ).map(([name, ok]) => (
               <div key={String(name)}>
                 <span>{name}</span>
-                <small className={health.isPending ? '' : ok ? 'good' : 'bad'}>
+                <small className={checking ? '' : ok ? 'good' : 'bad'}>
                   <i />
-                  {health.isPending ? 'Checking' : ok ? 'Online' : 'Unavailable'}
+                  {checking ? 'Checking' : ok ? 'Online' : 'Unavailable'}
                 </small>
               </div>
             ))}
@@ -186,9 +172,9 @@ function Layout({ mode, discovery }: Mode) {
               {mode === 'public-demo' ? 'Public demo' : simulated ? 'Virtual lab' : 'Local live'}
             </span>
             <span className="divider" />
-            <span className={'health-dot ' + (db ? 'good' : health.isError ? 'bad' : '')}>
+            <span className={'health-dot ' + (checking ? '' : connected ? 'good' : 'bad')}>
               <i />
-              {health.isPending ? 'Checking' : db ? 'Connected' : 'Unavailable'}
+              {checking ? 'Checking' : connected ? 'Connected' : 'Unavailable'}
             </span>
             <button title="Refresh data" aria-label="Refresh data" onClick={() => refresh()}>
               <RefreshCw size={16} className={fetching ? 'animate-spin' : ''} />

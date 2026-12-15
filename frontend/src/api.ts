@@ -64,6 +64,23 @@ export async function api<T>(
   if (!res.ok) throw new ApiError(res.status)
   return res.json()
 }
+export function useHealth(simulated: boolean) {
+  const health = useQuery({
+    queryKey: ['health', simulated],
+    queryFn: () => api<{ status: string; simulated?: boolean }>('/health'),
+    retry: 1,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
+  })
+  const connected =
+    health.isSuccess &&
+    health.data?.status === 'ok' &&
+    (!simulated || health.data.simulated === true)
+  // Only the local API reports a database failure via HTTP 503.
+  const apiOnline =
+    connected || (!simulated && health.error instanceof ApiError && health.error.status === 503)
+  return { checking: health.isPending, connected, apiOnline }
+}
 export function useOverview(hours = 24, id = '') {
   return useQuery({
     queryKey: ['overview', hours, id],

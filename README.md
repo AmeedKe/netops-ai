@@ -6,7 +6,7 @@ NetOpsAI is a network operations console for investigating connectivity, routing
 
 ## Live demo
 
-**Public URL pending deployment and verification.**
+[Open the NetOpsAI public demo](https://netops-ai-uayp.onrender.com/dashboard/)
 
 ![Virtual lab with two simulated Linux hosts, a SONiC switch and interface editor](docs/screenshots/virtual-lab.png)
 
@@ -475,12 +475,11 @@ Run `python -m pytest tests/test_knowledge.py tests/test_assistant.py` for local
 
 The public entrypoint runs a single non-root FastAPI process serving the Vite build. Its only infrastructure dependency is a dedicated PostgreSQL project. No workstation, Docker socket, real lab or provider key is required. Use a **Free** workspace without a payment method. Stop if either service asks for a billing commitment or upgrade.
 
-1. On GitHub compare `feature/final-cloud-release` into `main`. Review the diff, wait for both Python jobs, the PostgreSQL job and Dashboard job to pass, then merge the PR. Deploy that merged revision.
-2. In [Neon](https://console.neon.tech/) create a separate **Free** project in a region near the Render service. Select **Connect**, choose the database and owner role, disable connection pooling and copy the direct PostgreSQL URI privately. Keep the generated password URL-encoded. Never use a production or local inventory database.
+1. Deploy a reviewed commit from `main` after both Python jobs, the PostgreSQL job and the Dashboard job pass.
+2. In [Neon](https://console.neon.tech/) create a separate **Free** project in a region near the Render service. Select **Connect**, choose the database and owner role, and **turn off Connection pooling**. Copy the direct PostgreSQL URI privately. Its hostname must omit `-pooler`. The application sets `statement_timeout` at startup, which [Neon's pooler can reject](https://neon.com/docs/connect/connection-errors#unsupported-startup-parameter). Keep the generated password URL-encoded. Never use a production or local inventory database.
 3. In [Render](https://dashboard.render.com/) choose **New → Web Service** and authorize GitHub access to `AmeedKe/netops-ai`. Select `main`, the repository root, Docker runtime and the root `Dockerfile`. Use the generated `onrender.com` domain, one **Free** instance, health path `/health` and auto-deploy **Off**. Leave Docker command overrides empty. Alternatively use **New → Blueprint** with [render.yaml](render.yaml), review the plan and supply the unsynced secret. Choose one deployment method.
 4. Add the environment settings below in Render. Use its private environment settings for the database URI. Do not add secrets to Git, build arguments or frontend variables. Create the service and wait for the deploy to finish. Each startup verifies the mode and URL, upgrades Alembic to head under a transaction-level advisory lock, then serves on Render's assigned port. Missing configuration, build assets, invalid TLS or a failed migration stop startup.
 5. Open the assigned HTTPS URL. Check `/health` for `status=ok` and `simulated=true`, then open `/dashboard/lab`. Confirm the Public demo indicator and simulation banner. Load **Link down** and run the recovery walkthrough. Reload to verify persistence. Open a private window to check that a second visitor starts with a separate healthy graph. Confirm LAN discovery is absent. Health alone checks liveness, not database availability.
-6. Only after those checks pass, replace the pending line under [Live demo](#live-demo) with the verified HTTPS link. For future releases manually deploy a reviewed commit from `main`.
 
 | Render variable | Required setting |
 | --- | --- |

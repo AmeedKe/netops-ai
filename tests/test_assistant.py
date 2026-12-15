@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic, sleep
 from unittest.mock import Mock
 
@@ -155,6 +155,22 @@ def test_broad_question_uses_history_for_retrieval(client: TestClient, db: Engin
     ).json()
     assert f"#{pk}" in data["answer"]
     assert data["citations"][0]["id"] == "tcp-refusal"
+    service.execute.assert_not_called()
+
+
+def test_tcp_correction_requires_current_relevant_evidence(client: TestClient, db: Engine) -> None:
+    body = {"question": "Why did TCP time out?", "device_id": DEVICE}
+    pk = _stored_failure(db, DEVICE, "connection_refused")
+    with Session(db) as session, session.begin():
+        record = session.get(DiagnosticRun, pk)
+        record.started_at = record.completed_at = datetime.now(UTC) - timedelta(hours=1)
+    assert "recorded a TCP" not in client.post(URL, json=body).json()["answer"]
+
+    _stored_failure(db, DEVICE, "connection_refused")
+    dns = body | {"question": "Why did DNS time out?"}
+    assert "recorded a TCP" not in client.post(URL, json=dns).json()["answer"]
+    _stored_failure(db, DEVICE, "success")
+    assert "recorded a TCP" not in client.post(URL, json=body).json()["answer"]
     service.execute.assert_not_called()
 
 

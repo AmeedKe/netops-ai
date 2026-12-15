@@ -27,6 +27,7 @@ _SOURCES = {
     "lab": "labs/containerlab/sonic/README.md",
 }
 _ALIASES = {
+    "refuse": "refusal",
     "refused": "refusal",
     "refusing": "refusal",
     "refuses": "refusal",
@@ -58,7 +59,7 @@ _STOP = set(
 
 
 def terms(text: str) -> set[str]:
-    normalized = re.sub(r"\btime[sd]? out\b", "timeout", text.lower())
+    normalized = re.sub(r"\b(?:time[sd]?|timing)[\s_-]+out\b", "timeout", text.lower())
     return {
         _ALIASES.get(t, t)
         for t in re.findall("[a-z0-9]+", normalized)
