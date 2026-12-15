@@ -1,0 +1,84 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { components } from './schema'
+type S = components['schemas']
+export type Device = S['InventoryItem']
+export type Summary = S['Overview']
+export type Run = S['RunRead']
+export type Report = S['Analysis']
+export type Chat = S['ChatResponse']
+export type Diagnostic = S['DiagnosticRequest']
+export type Message = S['ChatRequest']
+export type Kind = Diagnostic['diagnostic_type']
+export const devicePath = (id: string) => '/devices/' + encodeURIComponent(id)
+export class ApiError extends Error {
+  constructor(public status: number) {
+    super(
+      (
+        {
+          404: 'Record or device not found.',
+          422: 'Check the input and supported diagnostics.',
+          429: 'Diagnostic capacity reached. Try again shortly.',
+          503: 'Database unavailable.',
+          504: 'Time budget exceeded. Check history before retrying.',
+        } as Record<number, string>
+      )[status] ?? 'Request failed. Check the local API and try again.',
+    )
+  }
+}
+export async function api<T>(url: string, body?: Diagnostic | Message | null): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(url, {
+      signal: AbortSignal.timeout(45000),
+      redirect: 'error',
+      ...(body !== undefined
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: body === null ? undefined : JSON.stringify(body),
+          }
+        : {}),
+    })
+  } catch {
+    throw new ApiError(0)
+  }
+  if (!res.ok) throw new ApiError(res.status)
+  return res.json()
+}
+export function useOverview(hours = 24, id = '') {
+  return useQuery({
+    queryKey: ['overview', hours, id],
+    queryFn: () =>
+      api<Summary>('/overview?hours=' + hours + (id ? '&device_id=' + encodeURIComponent(id) : '')),
+    refetchInterval: 30000,
+  })
+}
+export function useRefresh() {
+  const client = useQueryClient()
+  return () => client.invalidateQueries()
+}
+export function historyUrl(limit: number, offset = 0, device = '', kind = '', outcome = '') {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (device) params.set('device_id', device)
+  if (kind) params.set('diagnostic_type', kind)
+  if (outcome) params.set('outcome', outcome)
+  return '/diagnostics?' + params
+}
+export function useRuns(url: string) {
+  return useQuery({
+    queryKey: ['runs', url],
+    queryFn: () => api<Run[]>(url),
+    refetchInterval: 30000,
+  })
+}
+export const platforms = { linux: 'Linux', sonic: 'SONiC', cisco_ios: 'Cisco IOS' }
+export function label(s: string) {
+  return s.replaceAll('_', ' ').replace(/^./, (x) => x.toUpperCase())
+}
+export function clock(time: string) {
+  return new Date(time).toLocaleTimeString('en-GB', { hour12: false })
+}
+export function date(time: string) {
+  return new Date(time).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })
+}
+export const kinds: Kind[] = ['tcp', 'dns', 'icmp', 'ssh']

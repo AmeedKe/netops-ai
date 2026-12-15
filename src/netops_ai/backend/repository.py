@@ -57,6 +57,11 @@ class Repository:
         query = select(DiagnosticRun).options(joinedload(DiagnosticRun.device))
         if page.device_id is not None:
             query = query.join(DiagnosticRun.device).where(Device.device_id == page.device_id)
+        if page.diagnostic_type:
+            query = query.where(DiagnosticRun.diagnostic_type == page.diagnostic_type)
+        if page.outcome:
+            success = DiagnosticRun.status == "success"
+            query = query.where(success if page.outcome == "success" else ~success)
         query = query.order_by(DiagnosticRun.id.desc()).offset(page.offset).limit(page.limit)
         with self.sessions() as session:
             return [RunRead.model_validate(row) for row in session.scalars(query)]

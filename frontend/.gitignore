@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.playwright/
+.tmp/
+# The repository's Python lib/ rule also matches this source directory.
+!src/lib/

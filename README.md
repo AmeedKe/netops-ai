@@ -1,22 +1,37 @@
 # NetOpsAI
 
-AI-powered network automation, testing, and troubleshooting platform built with Python.
+NetOpsAI is a local network operations console for investigating connectivity and SSH failures. Run read-only checks against registered Linux, Cisco IOS and SONiC devices, inspect the saved evidence and trace each root cause hypothesis back to its diagnostic records. The troubleshooting assistant works offline and can optionally use an OpenAI-compatible provider.
 
-> **Project status:** Phase 9 adds a [troubleshooting assistant](#troubleshooting-assistant) to the [local diagnostics API](#local-diagnostics-api). See the [Docker SSH lab](labs/docker/README.md), [Linux Containerlab link](labs/containerlab/README.md) and [SONiC VS diagnostics](labs/containerlab/sonic/README.md) for lab setup and limitations.
+[Dashboard setup](#dashboard) · [Local API](#local-diagnostics-api) · [Interview walkthrough](#interview-walkthrough) · [Analysis](#root-cause-analysis) · [Assistant](#troubleshooting-assistant)
 
----
+![Network overview with measured latency and diagnostic outcomes](docs/screenshots/overview.png)
 
-## Overview
+Captured from the production build using a disposable PostgreSQL database and the [Docker SSH lab](labs/docker/README.md). These are local test measurements. The UI ships without seeded diagnostic history. See the [mobile layout](docs/screenshots/mobile.png).
 
-NetOpsAI is a portfolio engineering project focused on **Software Automation Engineering** across networking, automated testing, Linux infrastructure, and AI-assisted diagnostics. It is designed to collect operational network state safely over SSH, validate network invariants with deterministic tests, persist findings, and assist engineers with structured troubleshooting workflows.
+## System architecture
 
-## Goals
-
-- Build clean, modular, type-annotated Python tooling using a `src/` package layout.
-- Enforce deterministic automated testing (`pytest`) and linting (`ruff`) from day one.
-- Automate network state inspection and verification against local or authorized lab topologies (Containerlab / Docker).
-- Expose structured diagnostics via a FastAPI service backed by PostgreSQL.
-- Integrate an LLM provider through explicit, non-hardcoded configuration to summarize and reason over verified network telemetry.
+```mermaid
+flowchart TD
+    Browser["React dashboard · TanStack Query"] -->|Development| Vite["Vite loopback proxy"]
+    Vite --> API["FastAPI · REST and OpenAPI"]
+    Browser -->|Production assets and API| API
+    CLI["Inventory CLI"] --> Repo["SQLAlchemy repository"]
+    API -->|Inventory, history, overview| Repo
+    Repo <--> PG[("PostgreSQL · Alembic")]
+    API -->|Explicit check| Service["Registered device diagnostic service"]
+    Service -->|Lookup and persist| Repo
+    Service --> Worker["Bounded worker process"]
+    Worker --> Net["TCP · DNS · ICMP · allowlisted SSH"]
+    Net --> Lab["Authorized targets · Docker · Containerlab · SONiC VS"]
+    API -->|Analysis| Rules["Deterministic evidence rules"]
+    API -->|Chat| Tools["Assistant and typed tool registry"]
+    Tools -->|Caller-authorized checks| Service
+    Tools -->|History| Repo
+    Tools --> Rules
+    Tools --> Guide["Packaged lexical knowledge index"]
+    Tools -.->|Optional tool selection| Model["OpenAI-compatible endpoint"]
+    Rules -.->|Optional summary selection| Model
+```
 
 ## Technology Stack
 
@@ -24,6 +39,7 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 - **Runtime:** Paramiko, FastAPI, Pydantic, Uvicorn, SQLAlchemy 2, psycopg, Alembic and PostgreSQL
 - **Testing & Quality:** `pytest`, `ruff`
 - **Lab & CI:** Docker Compose, GitHub Actions, optional Containerlab topology
+- **Dashboard:** React 19, strict TypeScript, Vite, Tailwind CSS, shadcn/ui components, TanStack Query, React Router, Recharts, React Flow and Lucide React
 
 ## Development Roadmap
 
@@ -39,6 +55,7 @@ NetOpsAI is a portfolio engineering project focused on **Software Automation Eng
 9. **FastAPI and PostgreSQL:** Registered device diagnostics, explicit inventory import, migrations and persistent history.
 10. **Root cause analysis:** Structured SSH evidence, offline troubleshooting rules and optional model-assisted summaries.
 11. **Troubleshooting assistant:** Local knowledge retrieval, cited answers, registered-device history and opt-in diagnostic tools.
+12. **Operations dashboard:** Searchable inventory, diagnostic history and charts, lab topology, evidence-linked analysis and chat.
 
 ## Usage Examples
 
@@ -127,6 +144,56 @@ pytest
 ruff check .
 ```
 
+## Dashboard
+
+Use Node.js 22.16+ on the 22.x line and npm. Complete the [Python setup](#installation--local-development) and [database setup](#start-postgresql-and-fastapi) first. Run the following from the repository root in PowerShell with the Python environment activated.
+
+### Production build
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run build
+Set-Location ..
+python -m netops_ai.backend
+```
+
+Open [the dashboard](http://127.0.0.1:8000/dashboard/) or [Swagger UI](http://127.0.0.1:8000/docs). On Linux use `npm` and `cd`. The launcher serves the compiled assets from `frontend/dist` in the repository checkout. Build before starting or restart after the first build. Without the build the API still runs. Only `/dashboard` and its children use the HTML shell. Direct navigation to a device, run or analysis route works after refresh.
+
+### Development and tests
+
+Keep the local API running. In another terminal use the installed frontend dependencies.
+
+```powershell
+Set-Location frontend
+npm.cmd run lint
+npm.cmd test
+npm.cmd run typecheck
+npm.cmd run dev
+```
+
+Open [Vite on loopback](http://127.0.0.1:5173/dashboard/). Its development proxy forwards the API paths to port 8000. The build includes strict TypeScript checking. After changing the backend contracts, run `npm.cmd run schema` with the updated API running and review `src/schema.d.ts`. The frontend imports these OpenAPI types at compile time. The only browser inputs for a diagnostic are a registered ID, check type and, for SSH, a supported command ID.
+
+### Reading the dashboard
+
+- **Overview** refreshes every 30 seconds while visible. Diagnostic counts use the selected time window. Unsuccessful includes every status other than success, including partial loss and local errors. Recent activity shows the latest six records across all dates.
+- **Reachability** uses the newest qualifying TCP, ICMP or SSH observation in the last 15 minutes. A successful check or partial ICMP replies count as reachable. A timeout, refusal, missing replies or connection error leaves reachability unconfirmed. Missing or stale evidence is unknown. DNS and authentication outcomes do not establish a device outage.
+- **Performance** uses the most recent 120 TCP and ICMP checks in the window. Switch between TCP setup time, mean ICMP round trip and packet loss. Points are spaced by sample in completion order. Hover for the device, timestamp and run ID. Device details isolate a single endpoint over 24 hours. Missing samples stay empty.
+- **Network topology** draws the [documented SONiC VS lab](labs/containerlab/sonic/sonic.clab.yml). The links are static. Matching inventory IDs and platforms can supply endpoint evidence. The [Linux link validation](labs/containerlab/README.md) and [SONiC validation](labs/containerlab/sonic/README.md) remain independent lab procedures.
+- **Security** keeps SSH keys, usernames, credential references and provider keys on the backend. The dashboard renders text without HTML interpretation and limits clickable citations to reviewed HTTPS documentation destinations. Chat consent resets after sending, changing the question or switching devices. Never paste secrets into chat. The UI exposes operational data to local users and has no user authentication. Keep it on loopback. Do not put secrets in Vite variables.
+
+### Interview walkthrough
+
+1. Start the [two-node Docker lab](labs/docker/README.md) with trusted host keys and import `labs/docker/inventory.example.json`. Use the API environment settings for the `docker_lab` credential reference. Leave external requests disabled.
+2. Search **Devices** for `node1`. Open it and run TCP, then **SSH → Interfaces**. Show the persisted run IDs, structured interface rows and the distinction between elapsed time and measured network latency.
+3. Filter **Diagnostics** by device and SSH. Reopen a run, then select **Analyze device** and request a report. Follow an evidence link back to the original record. A clean report can legitimately have no hypothesis.
+4. Open **Network topology**, select `h1` and explain the documented data link. An unregistered node has no live status. The Docker SSH nodes and the SONiC lab are separate environments.
+5. Ask **AI assistant** “Why did SSH host key verification fail?” with live checks disabled. Compare general guidance with the device evidence. Inspect the citation and tool outcomes. To demonstrate authorization on the lab, type “Check TCP”, select the device, explicitly allow one diagnostic and send. Verify the new saved run.
+
+| Documented topology | Offline assistant |
+| --- | --- |
+| ![SONiC switch and two Linux hosts](docs/screenshots/topology.png) | ![Assistant with run IDs and a reviewed SSH citation](docs/screenshots/assistant.png) |
+
 ## Local diagnostics API
 
 Run these PowerShell commands from the repository root with the virtual environment activated and Docker Desktop running. Check free space on the Windows drive and confirm ports `55432` and `8000` are available. If needed, set `POSTGRES_PORT` to another free port before starting Compose.
@@ -162,8 +229,11 @@ Import only trusted inventories for authorized targets. Use a hostname or IP add
 | `POST /devices/{device_id}/diagnostics` | Execute one check and return the saved run |
 | `POST /devices/{device_id}/analysis` | Analyze recent saved results without running diagnostics |
 | `POST /assistant/chat` | Ask a troubleshooting question with optional device history and explicit live checks |
-| `GET /diagnostics` | List runs newest ID first, optionally filtered by `device_id` |
+| `GET /overview?hours=24` | Inventory, per-device capabilities, recent reachability, provider availability and time-windowed results. Optional `device_id` filters counts and samples. Hours range from 1 to 168. |
+| `GET /diagnostics` | List runs newest ID first, filtered by device, check type or outcome |
 | `GET /diagnostics/{run_id}` | Fetch one run by numeric ID |
+
+`GET /diagnostics` supports `device_id`, `diagnostic_type` (tcp, dns, icmp or ssh), `outcome` (success or unsuccessful), `limit` and `offset`. Filters apply before pagination.
 
 Both list endpoints return arrays and accept `offset` (default 0) and `limit` (default 25, maximum 100). In another PowerShell terminal, with the manual lab running, use the following example.
 
@@ -326,6 +396,8 @@ The provider can propose one offered function. Local code validates its name and
 Run `python -m pytest tests/test_knowledge.py tests/test_assistant.py` for local retrieval, attribution, permission, provider fallback and endpoint tests. The suite uses no paid provider or live device.
 
 ## Continuous Integration
+
+The dashboard job uses Node.js 22 and `frontend/package-lock.json` with `npm ci`, then runs ESLint, Vitest and the typed Vite build. Frontend tests use mocked API responses. They require no lab access or provider key.
 
 GitHub Actions CI is configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). On every `push` to any branch and every `pull_request` targeting `main`, it runs on `ubuntu-latest` across a Python `3.11` and `3.12` matrix to install `.[dev]`, lint with `ruff check .`, and run `pytest -v`.
 
