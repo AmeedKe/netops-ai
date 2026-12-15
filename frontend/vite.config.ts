@@ -10,7 +10,7 @@ export default defineConfig({
     host: '127.0.0.1',
     strictPort: true,
     proxy: {
-      '^/(overview|health|devices|diagnostics|assistant/chat|docs|openapi\\.json)(?:[/?]|$)':
+      '^/(mode|simulation|discovery|overview|health|devices|diagnostics|assistant/chat|docs|openapi\\.json)(?:[/?]|$)':
         'http://127.0.0.1:8000',
     },
   },

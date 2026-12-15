@@ -1,6 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { createContext, useContext } from 'react'
 import type { components } from './schema'
 type S = components['schemas']
+export const localSimulation = /^\/dashboard\/simulation(?:\/|$)/.test(window.location.pathname)
+export type Mode = { mode: 'local' | 'public-demo' | 'local-simulation'; discovery: boolean }
+export const Environment = createContext<Mode>({ mode: 'local', discovery: false })
+export const useSimulated = () => useContext(Environment).mode !== 'local'
+export async function initialize(): Promise<Mode> {
+  const info = await api<Mode>('/mode')
+  if (info.mode !== 'local') await api('/session', {})
+  return info
+}
 export type Device = S['InventoryItem']
 export type Summary = S['Overview']
 export type Run = S['RunRead']
@@ -15,9 +25,11 @@ export class ApiError extends Error {
     super(
       (
         {
+          401: 'Lab session expired. Reload this page for a fresh session.',
+          403: 'Request denied. Check the origin or device approval.',
           404: 'Record or device not found.',
           422: 'Check the input and supported diagnostics.',
-          429: 'Diagnostic capacity reached. Try again shortly.',
+          429: 'Capacity reached. Try again shortly.',
           503: 'Database unavailable.',
           504: 'Time budget exceeded. Check history before retrying.',
         } as Record<number, string>
@@ -25,16 +37,23 @@ export class ApiError extends Error {
     )
   }
 }
-export async function api<T>(url: string, body?: Diagnostic | Message | null): Promise<T> {
+export async function api<T>(
+  url: string,
+  body?: object | null,
+  method: 'POST' | 'PUT' = 'POST',
+): Promise<T> {
   let res: Response
   try {
-    res = await fetch(url, {
+    res = await fetch((localSimulation ? '/simulation' : '') + url, {
       signal: AbortSignal.timeout(45000),
       redirect: 'error',
+      headers: {
+        'X-NetOpsAI': 'dashboard',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
       ...(body !== undefined
         ? {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            method,
             body: body === null ? undefined : JSON.stringify(body),
           }
         : {}),

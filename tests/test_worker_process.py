@@ -54,7 +54,8 @@ def _running(pid: int) -> bool:
     try:
         # A terminated orphan can briefly await reaping by PID 1.
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
+        # The PID can disappear before open (ENOENT) or during the stat read (ESRCH).
         return False
 
 

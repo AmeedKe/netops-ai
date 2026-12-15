@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: netopsai-demo
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: NETOPS_MODE
+        value: public-demo
+      - key: NETOPS_LLM_ENABLED
+        value: "false"
+      - key: DATABASE_URL
+        sync: false

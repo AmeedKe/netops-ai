@@ -225,6 +225,7 @@ __marimo__/
 # NetOpsAI: secrets, local lab artifacts, and OS files
 .env.*
 !.env.example
+!.env.cloud.example
 *.pem
 *.key
 secrets/

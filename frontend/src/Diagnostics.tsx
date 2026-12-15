@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useSimulated } from './api'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   Activity,
@@ -56,6 +57,7 @@ export function RunButton({ devices, initial }: Target) {
   )
 }
 export function RunDialog({ devices, initial, close }: Target & { close: () => void }) {
+  const simulated = useSimulated()
   const [id, setId] = useState(initial ?? devices[0]?.device_id)
   const [kind, setKind] = useState<Kind>('tcp')
   const [command, setCommand] = useState<Diagnostic['command']>()
@@ -86,7 +88,10 @@ export function RunDialog({ devices, initial, close }: Target & { close: () => v
             })
         }}
       >
-        <p>Run one live, read-only check. The result will be saved in diagnostic history.</p>
+        <p>
+          Run one {simulated ? 'simulated' : 'live'}, read-only check. The result will be saved in
+          diagnostic history.
+        </p>
         <fieldset disabled={run.isPending} className="stack">
           <label>
             Registered device
@@ -150,6 +155,7 @@ export function RunDialog({ devices, initial, close }: Target & { close: () => v
   )
 }
 export function Devices() {
+  const simulated = useSimulated()
   const overview = useOverview()
   const [query, setQuery] = useState('')
   if (overview.error) return <ErrorBox error={overview.error} retry={overview.refetch} />
@@ -228,7 +234,9 @@ export function Devices() {
           <Empty>
             {devices.length
               ? 'No matching devices.'
-              : 'Import a trusted inventory with the backend CLI to start.'}
+              : simulated
+                ? 'Add a device in Virtual lab.'
+                : 'Import a trusted inventory with the backend CLI to start.'}
           </Empty>
         )}
       </Panel>
@@ -280,6 +288,7 @@ export function DeviceDetail() {
   )
 }
 export function Diagnostics() {
+  const simulated = useSimulated()
   const [params] = useSearchParams()
   const q = useOverview()
   const outcome = params.get('outcome')
@@ -289,7 +298,11 @@ export function Diagnostics() {
     <>
       <Title
         title="Diagnostics"
-        description="Run a live check or inspect stored diagnostic records."
+        description={
+          simulated
+            ? 'Run a simulation or inspect this session’s records.'
+            : 'Run a live check or inspect stored diagnostic records.'
+        }
       >
         <RunButton devices={q.data.devices} />
       </Title>
@@ -430,6 +443,9 @@ export function RunDetail() {
   )
 }
 const metrics = [
+  'simulated',
+  'source',
+  'target',
   'command',
   'parse_status',
   'truncated',
