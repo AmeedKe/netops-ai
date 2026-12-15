@@ -2,7 +2,7 @@
 
 import asyncio
 from time import monotonic
-from typing import Literal, Protocol, get_args
+from typing import TYPE_CHECKING, Literal, Protocol, get_args
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,9 @@ from netops_ai.assistant.tools import (
 )
 from netops_ai.backend.schemas import Observation
 from netops_ai.backend.service import DiagnosticService
+
+if TYPE_CHECKING:
+    from netops_ai.backend.virtual import Snapshot
 
 BUDGET_SECONDS = 30
 _PLANNING_SECONDS = 5
@@ -120,7 +123,10 @@ def _response(session: ToolSession, assisted: bool, notes: list[str]) -> ChatRes
 
 
 async def chat(
-    request: ChatRequest, service: DiagnosticService, index: KnowledgeIndex, planner: Planner | None
+    request: ChatRequest,
+    service: "DiagnosticService | Snapshot",
+    index: KnowledgeIndex,
+    planner: Planner | None,
 ) -> ChatResponse:
     deadline = monotonic() + BUDGET_SECONDS
     session = ToolSession(request, service, index, deadline)

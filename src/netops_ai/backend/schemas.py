@@ -57,7 +57,7 @@ class DeviceRead(BaseModel):
 
 
 class RunRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
     run_id: int = Field(validation_alias="id")
     device_id: str = Field(validation_alias=AliasPath("device", "device_id"))
     diagnostic_type: str

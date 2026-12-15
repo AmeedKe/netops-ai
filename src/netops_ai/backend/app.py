@@ -1,8 +1,10 @@
 """Local FastAPI application factory and safe error boundary."""
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -14,6 +16,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from netops_ai.backend.dashboard import mount_dashboard
 from netops_ai.backend.database import database_engine
+from netops_ai.backend.demo import demo_app
+from netops_ai.backend.discovery import discovery_routes
 from netops_ai.backend.repository import Repository
 from netops_ai.backend.routes import routes
 
@@ -23,7 +27,12 @@ def error(status: int, message: str) -> JSONResponse:
 
 
 def create_app(engine: Engine | None = None) -> FastAPI:
+    if engine is None:
+        load_dotenv(".env", interpolate=False)
+    if os.getenv("NETOPS_MODE", "local") != "local":
+        raise ValueError("The local launcher only supports local mode")
     database = engine if engine is not None else database_engine()
+    discovery = os.getenv("NETOPS_MODE") == "local" and os.getenv("NETOPS_DISCOVERY") == "true"
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -35,6 +44,14 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     app = FastAPI(title="NetOpsAI", lifespan=lifespan)
     app.include_router(routes(Repository(database)))
+    if discovery:
+        app.include_router(discovery_routes(Repository(database)))
+
+    @app.get("/mode")
+    def mode() -> dict:
+        return {"mode": "local", "discovery": discovery}
+
+    app.mount("/simulation", demo_app(database, None))
     mount_dashboard(app)
 
     @app.exception_handler(RequestValidationError)

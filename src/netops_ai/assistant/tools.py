@@ -3,7 +3,7 @@
 import re
 from enum import StrEnum
 from time import monotonic
-from typing import Literal, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -12,6 +12,9 @@ from netops_ai.backend.analysis import analyze
 from netops_ai.backend.schemas import Analysis, DeviceRead, DiagnosticRequest, RunRead
 from netops_ai.backend.service import Busy, DiagnosticService, UnsupportedDiagnostic
 from netops_ai.network import ConnectionStatus, DiagnosticCommand, PingStatus, SshStatus
+
+if TYPE_CHECKING:
+    from netops_ai.backend.virtual import Snapshot
 
 MAX_CALLS = 5
 _SAFE_STATUSES = {s.value for group in (ConnectionStatus, PingStatus, SshStatus) for s in group}
@@ -137,7 +140,7 @@ class ToolSession:
     def __init__(
         self,
         request: ChatRequest,
-        service: DiagnosticService,
+        service: "DiagnosticService | Snapshot",
         index: KnowledgeIndex,
         deadline: float,
     ) -> None:

@@ -14,6 +14,7 @@ import {
 import { historyUrl, useOverview, useRuns, type Summary } from './api'
 import { Button, ErrorBox, Loading, Panel, RunTable, Title } from './common'
 import { RunButton } from './Diagnostics'
+import { useSimulated } from './api'
 import { Performance } from './Performance'
 function Outcomes({ data }: { data: Summary }) {
   const total = data.successful + data.unsuccessful
@@ -86,6 +87,7 @@ function Preview() {
   )
 }
 export default function Overview() {
+  const simulated = useSimulated()
   const [hours, setHours] = useState(24)
   const summary = useOverview(hours)
   const recent = useRuns(historyUrl(6))
@@ -184,8 +186,39 @@ export default function Overview() {
             <Loading />
           )}
         </Panel>
-        <Preview />
+        {simulated ? (
+          <Panel
+            title="Virtual lab"
+            action={
+              <Link to="/lab" className="textlink">
+                Edit lab <ArrowRight size={16} />
+              </Link>
+            }
+          >
+            <div className="stack padded">
+              <p>Simulation inventory · Select a node to view its diagnostic history.</p>
+              {d.devices.map((v) => (
+                <Link key={v.device_id} to={'/devices/' + v.device_id} className="chip">
+                  {v.device_id} · {v.host}
+                </Link>
+              ))}
+            </div>
+          </Panel>
+        ) : (
+          <Preview />
+        )}
       </div>
+      {!simulated && (
+        <details className="panel padded">
+          <summary>Start the real local SSH lab</summary>
+          <p>
+            Follow labs/docker/README.md to generate a dedicated key and pin both server keys. From
+            labs/docker run docker compose up -d --build --wait. Import
+            labs/docker/inventory.example.json using the backend CLI. Keep credentials in the
+            backend environment.
+          </p>
+        </details>
+      )}
     </>
   )
 }

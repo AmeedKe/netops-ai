@@ -1,0 +1,82 @@
+.lab-grid {
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  align-items: start;
+}
+.lab-grid > .stack {
+  min-width: 0;
+}
+.lab-form {
+  gap: 12px;
+}
+.lab-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #c2cbd4;
+  font-size: 12px;
+  min-width: 0;
+}
+.lab-form label input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 90px;
+}
+.lab-form h3 {
+  border-top: 1px solid #2d3236;
+  padding-top: 12px;
+}
+.port-row,
+.route-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+}
+.port-row {
+  grid-template-columns: 100px 1fr;
+}
+.lab-form input {
+  font-size: 12px;
+}
+.lab-flow {
+  height: clamp(365px, 45vh, 600px);
+}
+.machine {
+  width: 174px;
+  background: #1b2125;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid #475158;
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.machine > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.machine.chosen {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px #a6e65414;
+}
+.machine small {
+  font-size: 10px;
+  color: var(--color-primary);
+  margin-left: auto;
+}
+.machine span {
+  font-size: 12px;
+  color: #b8c0c9;
+}
+.machine code {
+  color: #92bde7;
+  font-size: 12px;
+}
+.lab-grid .panel-title {
+  flex-wrap: wrap;
+}
+@media (max-width: 1050px) {
+  .lab-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

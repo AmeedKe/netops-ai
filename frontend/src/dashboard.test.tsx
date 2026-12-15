@@ -6,6 +6,8 @@ import type { ReactNode } from 'react'
 import { Conversation, citationUrl, Analysis } from './Intelligence'
 import { Devices, Diagnostics, Result, RunButton } from './Diagnostics'
 import type { Device } from './api'
+import { Environment, initialize } from './api'
+import Discovery from './Discovery'
 
 const device: Device = {
   device_id: 'node1',
@@ -35,6 +37,67 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+it('creates a demo session with a same-origin header only in simulation', async () => {
+  const fetch = vi.fn((url: string, options: RequestInit) =>
+    json({ mode: url === '/mode' ? 'public-demo' : undefined, method: options.method }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  await initialize()
+  expect(fetch.mock.calls[1]).toEqual([
+    '/session',
+    expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'X-NetOpsAI': 'dashboard' }),
+    }),
+  ])
+  fetch.mockClear()
+  fetch.mockImplementation(() => json({ mode: 'local', discovery: false }))
+  await initialize()
+  expect(fetch.mock.calls).toHaveLength(1)
+})
+
+it('shows simulated consent and leaves device tools disabled by default', () => {
+  mount(
+    <Environment.Provider value={{ mode: 'public-demo', discovery: false }}>
+      <Conversation devices={devices} />
+    </Environment.Provider>,
+  )
+  const consent = screen.getByRole('checkbox', { name: /simulated/ }) as HTMLInputElement
+  expect(consent.checked).toBe(false)
+  expect(consent.disabled).toBe(true)
+})
+
+it('reads discovery only on demand and waits for import approval', async () => {
+  const fetch = vi.fn((url: string, options: RequestInit) => {
+    if (url === '/discovery') {
+      return json({
+        interfaces: [],
+        neighbors: [{ name: 'lab', address: '192.168.1.12', mac: 'example' }],
+      })
+    }
+    return json({ devices, method: options.method })
+  })
+  vi.stubGlobal('fetch', fetch)
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  mount(<Discovery />)
+  await screen.findByText(/node1/)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/overview?hours=24'])
+  fireEvent.click(screen.getByText('Read local tables'))
+  fireEvent.click(await screen.findByText('Review import'))
+  expect(fetch.mock.calls).toHaveLength(2)
+  fireEvent.click(screen.getByText('Approve and import'))
+  await waitFor(() => expect(fetch.mock.calls[2]?.[0]).toBe('/discovery/import'))
+  expect(JSON.parse(String(fetch.mock.calls[2][1].body))).toEqual({
+    address: '192.168.1.12',
+    approved: true,
+    platform: 'linux',
+  })
 })
 it('searches inventory without inventing reachability or running checks', async () => {
   const fetch = vi.fn(() => json({ devices }))

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ArrowUp, BrainCircuit, ExternalLink, MessagesSquare, ShieldCheck } from 'lucide-react'
 import {
   api,
+  useSimulated,
   devicePath,
   label,
   useOverview,
@@ -242,6 +243,7 @@ export function Assistant() {
 }
 type Turn = { request: Message; reply?: Chat; error?: Error }
 export function Conversation({ devices }: { devices: Device[] }) {
+  const simulated = useSimulated()
   const [id, setId] = useState('')
   const [question, setQuestion] = useState('')
   const [live, setLive] = useState(false)
@@ -326,7 +328,11 @@ export function Conversation({ devices }: { devices: Device[] }) {
               <div className="bubble">
                 <small>
                   {t.request.device_id ?? 'General guidance'} ·{' '}
-                  {t.request.allow_live_diagnostics ? 'Live check allowed' : 'History only'}
+                  {t.request.allow_live_diagnostics
+                    ? simulated
+                      ? 'Simulation allowed'
+                      : 'Live check allowed'
+                    : 'History only'}
                 </small>
                 {t.request.question}
               </div>
@@ -384,10 +390,11 @@ export function Conversation({ devices }: { devices: Device[] }) {
               disabled={!id || !question.trim() || chat.isPending}
               onChange={(e) => setLive(e.target.checked)}
             />{' '}
-            Allow one live diagnostic
+            Allow one {simulated ? 'simulated' : 'live'} diagnostic
           </label>
           <small>
-            {live ? 'Only for this question' : 'Live checks off'} · Keep credentials out of chat
+            {live ? 'Only for this question' : simulated ? 'History only' : 'Live checks off'} ·
+            Keep credentials out of chat
           </small>
         </div>
       </form>

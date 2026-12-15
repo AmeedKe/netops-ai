@@ -14,6 +14,14 @@ class Base(DeclarativeBase):
     pass
 
 
+class DemoSession(Base):
+    __tablename__ = "demo_sessions"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (

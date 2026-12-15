@@ -1,12 +1,71 @@
 # NetOpsAI
 
-NetOpsAI is a local network operations console for investigating connectivity and SSH failures. Run read-only checks against registered Linux, Cisco IOS and SONiC devices, inspect the saved evidence and trace each root cause hypothesis back to its diagnostic records. The troubleshooting assistant works offline and can optionally use an OpenAI-compatible provider.
+NetOpsAI is a network operations console for investigating connectivity, routing and SSH failures. Build a virtual IPv4 network in a browser, reproduce a fault and trace each hypothesis to saved checks. On a trusted workstation, the same dashboard supports real read-only diagnostics against registered Linux, Cisco IOS and SONiC devices.
 
-[Dashboard setup](#dashboard) · [Local API](#local-diagnostics-api) · [Interview walkthrough](#interview-walkthrough) · [Analysis](#root-cause-analysis) · [Assistant](#troubleshooting-assistant)
+[Live demo](#live-demo) · [Quick start](#local-quick-start) · [Free deployment](#free-cloud-deployment) · [Local API](#local-diagnostics-api) · [Interview walkthrough](#interview-walkthrough) · [Analysis](#root-cause-analysis) · [Assistant](#troubleshooting-assistant)
+
+## Live demo
+
+**Public URL pending deployment and verification.**
+
+![Virtual lab with two simulated Linux hosts, a SONiC switch and interface editor](docs/screenshots/virtual-lab.png)
+
+Captured locally with the public demo application. The browser needs no connection to a personal workstation after deployment. Use fictional addresses and keep credentials and private network details out of the demo.
+
+| Capability | Public demo | Local live |
+| --- | --- | --- |
+| Checks | Deterministic simulation only | Real TCP, DNS, ICMP and allowlisted SSH |
+| Inventory | Private per-browser virtual graph | Explicit inventory import and optional passive LAN observations |
+| History | Expiring anonymous session in a separate Neon project | Local PostgreSQL, retained across restarts |
+| Analysis and assistant | Offline rules and cited lexical retrieval | Same engines with an optional external provider |
+| Topology | Editable virtual network and documented lab reference | Docker and Containerlab procedures plus an isolated virtual workspace |
+
+## Local quick start
+
+Use Python 3.11 or 3.12, Node.js 22.16+ on the 22.x line, npm and Docker Desktop in Linux container mode. From a fresh checkout in PowerShell, create a local environment file once.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Set a strong `POSTGRES_PASSWORD` privately in the ignored `.env`. For an existing volume retain the original password. Leave `NETOPS_LLM_ENABLED=false`. Then run the following in the same terminal.
+
+```powershell
+docker --context desktop-linux compose up -d --wait db
+python -m alembic upgrade head
+Set-Location frontend
+npm.cmd ci
+npm.cmd run build
+Set-Location ..
+python -m netops_ai.backend
+```
+
+Open the [local console](http://127.0.0.1:8000/dashboard/) or [local virtual lab](http://127.0.0.1:8000/dashboard/simulation/lab). The virtual workspace works without SSH credentials. To use real devices, follow the [Docker SSH guide](labs/docker/README.md) and import a trusted inventory as described [below](#start-postgresql-and-fastapi). Existing installations must upgrade to migration `0002` for virtual sessions. The local launcher stays on loopback. Never publish it as a public service.
+
+### Virtual lab
+
+Start with a healthy network, a fault preset or an empty graph. Add Linux hosts, routers and SONiC switches, drag them into place and assign IPv4 addresses with prefix lengths. Add a free interface at both ends before connecting ports. Choose the probe source and save changes. Set the target in **Run diagnostic**. Stopping the simulation blocks new probes, including assistant tools. Reset and preset loading replace the graph and clear results. Each nonempty preset runs four synthetic checks against `h2`.
+
+The model follows connected networks, longest-prefix routes and a default gateway. It checks interface state, peer addresses and the return path. Linux endpoints do not forward packets. Routers and SONiC nodes model IPv4 forwarding without emulating an operating system. DNS uses a simulated name table. ICMP uses 100 modeled probes, the largest configured loss on the path and the sum of round-trip hop delays. TCP and SSH model reachability, the listener and authentication. The editor does not implement Ethernet learning, dynamic routing or packet-level timing. Diagnostic history records the probe source and target at check time. Run checks again after editing a graph.
+
+### Optional local discovery
+
+Only on an authorized workstation, set both variables before starting the local backend.
+
+```powershell
+$env:NETOPS_MODE = 'local'
+$env:NETOPS_DISCOVERY = 'true'
+python -m netops_ai.backend
+```
+
+Select **LAN discovery → Read local tables**. Windows reads fixed PowerShell network cmdlets. Linux uses the installed `ip` utility. No scan, credential lookup or login occurs. The page shows local IPv4 interfaces, default gateways, on-subnet private neighbor entries and inventory separately. Cache entries may be stale and imply no physical links. **Review import → Approve and import** rechecks the cache, then registers the chosen address with port 22, username `netops` and the generated device ID as its credential reference. Configure credentials and trusted host keys separately before using SSH. For other usernames use the inventory CLI. Clear the opt-in flag and restart to remove the discovery routes. Neither public nor virtual routes can read these tables.
 
 ![Network overview with measured latency and diagnostic outcomes](docs/screenshots/overview.png)
 
-Captured from the production build using a disposable PostgreSQL database and the [Docker SSH lab](labs/docker/README.md). These are local test measurements. The UI ships without seeded diagnostic history. See the [mobile layout](docs/screenshots/mobile.png).
+Captured from the production build using a disposable PostgreSQL database and the [Docker SSH lab](labs/docker/README.md). These are local measurements. Live inventory starts without seeded diagnostic history. See the [mobile layout](docs/screenshots/mobile.png).
 
 ## System architecture
 
@@ -14,7 +73,19 @@ Captured from the production build using a disposable PostgreSQL database and th
 flowchart TD
     Browser["React dashboard · TanStack Query"] -->|Development| Vite["Vite loopback proxy"]
     Vite --> API["FastAPI · REST and OpenAPI"]
-    Browser -->|Production assets and API| API
+    Browser -->|Local live| API
+    Browser -->|Public HTTPS| Cloud["Render Free · FastAPI demo routes only"]
+    Cloud --> Session["Cookie, origin checks, quotas and session isolation"]
+    API -->|Separate simulation namespace| Session
+    Session --> Virtual["Virtual topology and synthetic diagnostics"]
+    Virtual -->|Public session snapshots| Neon[("Neon Free · TLS verify-full")]
+    Virtual -->|Local simulation table| PG
+    Virtual --> Rules
+    Virtual --> Assistant["Offline assistant · simulated tools only"]
+    Assistant --> Guide
+    Assistant --> Rules
+    API -->|Explicit local opt-in| Cache["OS interface, gateway and neighbor tables"]
+    Cache -->|Manual approval| Repo
     CLI["Inventory CLI"] --> Repo["SQLAlchemy repository"]
     API -->|Inventory, history, overview| Repo
     Repo <--> PG[("PostgreSQL · Alembic")]
@@ -30,7 +101,7 @@ flowchart TD
     Tools --> Rules
     Tools --> Guide["Packaged lexical knowledge index"]
     Tools -.->|Optional tool selection| Model["OpenAI-compatible endpoint"]
-    Rules -.->|Optional summary selection| Model
+    API -.->|Optional local summary selection| Model
 ```
 
 ## Technology Stack
@@ -41,7 +112,7 @@ flowchart TD
 - **Lab & CI:** Docker Compose, GitHub Actions, optional Containerlab topology
 - **Dashboard:** React 19, strict TypeScript, Vite, Tailwind CSS, shadcn/ui components, TanStack Query, React Router, Recharts, React Flow and Lucide React
 
-## Development Roadmap
+## Feature overview
 
 ### Implemented
 1. **Project Foundation:** `src/` package layout, `pyproject.toml`, `.gitignore`, `.gitattributes`, smoke test, and documentation.
@@ -56,6 +127,7 @@ flowchart TD
 10. **Root cause analysis:** Structured SSH evidence, offline troubleshooting rules and optional model-assisted summaries.
 11. **Troubleshooting assistant:** Local knowledge retrieval, cited answers, registered-device history and opt-in diagnostic tools.
 12. **Operations dashboard:** Searchable inventory, diagnostic history and charts, lab topology, evidence-linked analysis and chat.
+13. **Isolated virtual lab:** Editable routed networks, eight scenarios, expiring PostgreSQL sessions, optional passive local discovery and a dedicated public deployment entrypoint.
 
 ## Usage Examples
 
@@ -115,7 +187,7 @@ print(ssh_result.status, ssh_result.exit_status, ssh_result.truncated)
 ### 1. Clone and create a virtual environment
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/AmeedKe/netops-ai.git
 cd netops-ai
 python -m venv .venv
 ```
@@ -183,6 +255,10 @@ Open [Vite on loopback](http://127.0.0.1:5173/dashboard/). Its development proxy
 - **Security** keeps SSH keys, usernames, credential references and provider keys on the backend. The dashboard renders text without HTML interpretation and limits clickable citations to reviewed HTTPS documentation destinations. Chat consent resets after sending, changing the question or switching devices. Never paste secrets into chat. The UI exposes operational data to local users and has no user authentication. Keep it on loopback. Do not put secrets in Vite variables.
 
 ### Interview walkthrough
+
+**Virtual demonstration.** Open Virtual lab and load **Link down**. Inspect the failed TCP and ICMP runs for `h2`, analyze the device and open the supporting run IDs. Enable the `sw1 ↔ h2` link and save. Rerun the checks. Compare the new results with the failed history. Ask the assistant “Check TCP” with `h2` selected and explicitly allow one simulated diagnostic. Try **Missing default route**, **Incorrect subnet**, **DNS failure**, **TCP refused**, **SSH authentication failure** and **Packet loss & delay**. Reset to **Healthy network** when finished.
+
+**Local live demonstration**
 
 1. Start the [two-node Docker lab](labs/docker/README.md) with trusted host keys and import `labs/docker/inventory.example.json`. Use the API environment settings for the `docker_lab` credential reference. Leave external requests disabled.
 2. Search **Devices** for `node1`. Open it and run TCP, then **SSH → Interfaces**. Show the persisted run IDs, structured interface rows and the distinction between elapsed time and measured network latency.
@@ -394,6 +470,35 @@ The provider can propose one offered function. Local code validates its name and
 - Send fixed-length JSON up to 4 KiB with a nonblank question of at most 512 characters. The endpoint rejects missing length or chunked bodies (411), oversized bodies (413), invalid inputs or query parameters (422) and unknown devices (404). Answers are limited to 3,000 characters, 20 observations, five recommendations and eight limitations.
 
 Run `python -m pytest tests/test_knowledge.py tests/test_assistant.py` for local retrieval, attribution, permission, provider fallback and endpoint tests. The suite uses no paid provider or live device.
+
+## Free cloud deployment
+
+The public entrypoint runs a single non-root FastAPI process serving the Vite build. Its only infrastructure dependency is a dedicated PostgreSQL project. No workstation, Docker socket, real lab or provider key is required. Use a **Free** workspace without a payment method. Stop if either service asks for a billing commitment or upgrade.
+
+1. On GitHub compare `feature/final-cloud-release` into `main`. Review the diff, wait for both Python jobs, the PostgreSQL job and Dashboard job to pass, then merge the PR. Deploy that merged revision.
+2. In [Neon](https://console.neon.tech/) create a separate **Free** project in a region near the Render service. Select **Connect**, choose the database and owner role, disable connection pooling and copy the direct PostgreSQL URI privately. Keep the generated password URL-encoded. Never use a production or local inventory database.
+3. In [Render](https://dashboard.render.com/) choose **New → Web Service** and authorize GitHub access to `AmeedKe/netops-ai`. Select `main`, the repository root, Docker runtime and the root `Dockerfile`. Use the generated `onrender.com` domain, one **Free** instance, health path `/health` and auto-deploy **Off**. Leave Docker command overrides empty. Alternatively use **New → Blueprint** with [render.yaml](render.yaml), review the plan and supply the unsynced secret. Choose one deployment method.
+4. Add the environment settings below in Render. Use its private environment settings for the database URI. Do not add secrets to Git, build arguments or frontend variables. Create the service and wait for the deploy to finish. Each startup verifies the mode and URL, upgrades Alembic to head under a transaction-level advisory lock, then serves on Render's assigned port. Missing configuration, build assets, invalid TLS or a failed migration stop startup.
+5. Open the assigned HTTPS URL. Check `/health` for `status=ok` and `simulated=true`, then open `/dashboard/lab`. Confirm the Public demo indicator and simulation banner. Load **Link down** and run the recovery walkthrough. Reload to verify persistence. Open a private window to check that a second visitor starts with a separate healthy graph. Confirm LAN discovery is absent. Health alone checks liveness, not database availability.
+6. Only after those checks pass, replace the pending line under [Live demo](#live-demo) with the verified HTTPS link. For future releases manually deploy a reviewed commit from `main`.
+
+| Render variable | Required setting |
+| --- | --- |
+| `NETOPS_MODE` | Exactly `public-demo`. The local launcher defaults to `local` instead. |
+| `DATABASE_URL` | Private direct Neon connection URI. Supports `postgresql://` and `postgresql+psycopg://`. The runtime restricts the host to Neon and forces psycopg with [TLS certificate and hostname verification](https://neon.com/docs/connect/connect-securely). |
+| `NETOPS_LLM_ENABLED` | Leave `false`. The public application has no provider even if set to true. |
+| `RENDER_EXTERNAL_URL`, `PORT` | [Provided by Render](https://render.com/docs/environment-variables). The public browser origin must match this HTTPS URL exactly. Only this entrypoint binds all interfaces. |
+
+The [cloud settings example](.env.cloud.example) contains no credentials. The public runtime accepts direct Neon hosts under `.neon.tech` on 5432. Use the standard URI without extra connection options apart from `sslmode`, `sslrootcert` and `channel_binding`. The application rebuilds the TLS options to enforce `verify-full` with its own trusted CA bundle. No custom domains or third-party proxies are configured.
+
+### Security and operating limits
+
+- Public routes are built separately from the live API. They operate exclusively on simulated session snapshots. The assistant can call only the simulation backend, including when the shared consent field is true. Local simulation uses the same handlers under `/simulation`. No demo endpoint imports devices, runs shell commands, reads LAN tables or accepts an arbitrary network target. Local live API documentation below applies to the workstation only.
+- Browser sessions use a random server-generated token. Only its SHA-256 digest is stored alongside the synthetic snapshot. Public cookies use the `__Host-` prefix, Secure, HttpOnly and SameSite Strict. Mutations require matching Origin, JSON and a custom header. API responses disallow caching and framing. No chat text is stored in PostgreSQL. Do not share a browser profile between visitors.
+- One-hour lifetime, 256 sessions, 8 nodes, 12 point-to-point links, 4 interfaces and 6 static routes per node, 50 checks and 10 analysis summaries per session. Expired tokens stop working immediately. Expired rows are swept on subsequent session traffic, at most once a minute. Sleeping services defer physical cleanup until traffic resumes.
+- Up to 16 KiB for topology edits and 4 KiB for other simulation requests. In-process limits include eight active API requests, 60 requests per session per minute, 30 new sessions and 360 API requests globally per minute. Turns serialize in one instance. Rate windows reset on restart. These are resource limits, not protection against a distributed attack. A full or busy demo can return 429.
+- [Render Free](https://render.com/docs/free) currently includes 750 instance hours per workspace each month. Idle services spin down after 15 minutes and may take about a minute to resume. Bandwidth, builds and unusual outbound traffic are limited. Exhaustion can suspend service or prevent builds. Leave payment details unset and check the workspace usage page. Do not use keep-alive traffic.
+- [Neon Free](https://neon.com/pricing) currently lists 100 CU-hours monthly, 1 GB storage and 5 GB egress per project. Idle compute can take time to wake up. Monitor quotas in both consoles, close unused polling tabs and pause the demo before reaching limits. Recheck current terms before deployment. This is a portfolio demo without an uptime guarantee.
 
 ## Continuous Integration
 
