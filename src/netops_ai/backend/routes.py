@@ -8,6 +8,7 @@ from netops_ai.assistant.chat import ChatResponse, chat
 from netops_ai.assistant.knowledge import KnowledgeIndex
 from netops_ai.assistant.tools import ChatRequest, ToolDenied, UnknownDevice
 from netops_ai.backend.analysis import analyze
+from netops_ai.backend.dashboard import Overview, overview
 from netops_ai.backend.provider import configured_provider, explain
 from netops_ai.backend.repository import Repository
 from netops_ai.backend.schemas import (
@@ -27,6 +28,14 @@ def routes(repository: Repository) -> APIRouter:
     service = DiagnosticService(repository)
     provider = configured_provider()
     index = KnowledgeIndex()
+
+    @router.get("/overview")
+    def summary(
+        hours: Annotated[int, Query(ge=1, le=168)] = 24,
+        device_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    ) -> Overview:
+        """Inventory with 15-minute evidence, windowed counts and recent performance."""
+        return overview(repository, hours, device_id, provider is not None)
 
     @router.post("/assistant/chat")
     async def assistant(body: ChatRequest, request: Request) -> ChatResponse:

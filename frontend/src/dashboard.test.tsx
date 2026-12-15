@@ -1,0 +1,208 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { Conversation, citationUrl, Analysis } from './Intelligence'
+import { Devices, Diagnostics, Result, RunButton } from './Diagnostics'
+import type { Device } from './api'
+
+const device: Device = {
+  device_id: 'node1',
+  host: '127.0.0.1',
+  port: 2223,
+  platform: 'linux',
+  supports_icmp: true,
+  created_at: '2026-01-01T00:00:00Z',
+  reachability: 'unknown',
+  evidence_id: null,
+  ssh_commands: ['uptime', 'interfaces'],
+}
+const devices = [device, { ...device, device_id: 'node2', supports_icmp: false }]
+const json = (data: unknown) =>
+  Promise.resolve(
+    new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }),
+  )
+function mount(component: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{component}</MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+it('searches inventory without inventing reachability or running checks', async () => {
+  const fetch = vi.fn(() => json({ devices }))
+  vi.stubGlobal('fetch', fetch)
+  mount(<Devices />)
+  const search = await screen.findByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'NODE2' } })
+  expect(screen.queryByText('node1')).toBeNull()
+  expect(screen.getByText('Unknown')).toBeTruthy()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+it('only submits the selected device path and server-supported SSH command', async () => {
+  const fetch = vi.fn(() => json({ run_id: 8 }))
+  vi.stubGlobal('fetch', fetch)
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+  }
+  mount(<RunButton devices={devices} />)
+  fireEvent.click(screen.getByText('Run diagnostic'))
+  fireEvent.change(screen.getByLabelText('Device'), { target: { value: 'node2' } })
+  expect((screen.getByText('ICMP') as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByText('SSH'))
+  expect(screen.queryByText('Routing table')).toBeNull()
+  fireEvent.change(screen.getByLabelText('SSH diagnostic'), { target: { value: 'interfaces' } })
+  expect(fetch).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('Run SSH check'))
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      '/devices/node2/diagnostics',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ diagnostic_type: 'ssh', command: 'interfaces' }),
+      }),
+    ),
+  )
+})
+it('paginates with the selected filters and resets the page on filter change', async () => {
+  const fetch = vi.fn((url: string) =>
+    url.startsWith('/overview')
+      ? json({ devices })
+      : json(
+          Array.from({ length: 11 }, (_, i) => ({
+            run_id: i + 1,
+            device_id: 'node1',
+            diagnostic_type: 'tcp',
+            status: 'success',
+            completed_at: device.created_at,
+          })),
+        ),
+  )
+  vi.stubGlobal('fetch', fetch)
+  mount(<Diagnostics />)
+  await screen.findByText('#10')
+  fireEvent.click(screen.getByText('Next'))
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url.includes('offset=10'))).toBe(true),
+  )
+  fireEvent.change(screen.getByLabelText('Check type'), { target: { value: 'icmp' } })
+  await waitFor(() =>
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe(
+      '/diagnostics?limit=11&offset=0&diagnostic_type=icmp',
+    ),
+  )
+})
+it('requires an explicit action before requesting potentially provider-assisted analysis', async () => {
+  const fetch = vi.fn((url: string) =>
+    url.startsWith('/overview')
+      ? json({ devices, provider_enabled: false })
+      : json({
+          source: 'deterministic',
+          summary: 'Insufficient recent evidence.',
+          severity: 'unknown',
+          confidence: 'low',
+          evidence: [],
+          possible_root_causes: [],
+          recommended_steps: [],
+          missing_information: ['No diagnostics yet.'],
+        }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  mount(<Analysis />)
+  await screen.findByText('Offline mode')
+  expect(fetch).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze device' }))
+  await screen.findByText('No diagnostics yet.')
+  expect(fetch.mock.calls.at(-1)?.[0]).toBe('/devices/node1/analysis')
+})
+it('defaults chat to read-only, resets consent on edits, target changes and send', async () => {
+  const fetch = vi.fn((_url: string, init: RequestInit) =>
+    json({
+      source: 'deterministic',
+      answer: '<script>untrusted</script>',
+      citations: [{ id: 'x', title: 'Citation', reference: 'javascript:alert(1)' }],
+      recommendations: [],
+      limitations: [],
+      executed_tools: [],
+      evidence: [],
+      echo: init.method,
+    }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  mount(<Conversation devices={devices} />)
+  const box = screen.getByRole('checkbox') as HTMLInputElement
+  const choose = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Device'), { target: { value } })
+  const ask = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Question'), { target: { value } })
+  const send = () => fireEvent.click(screen.getByLabelText('Send question'))
+  expect(box.disabled).toBe(true)
+  choose('node1')
+  ask('Check TCP')
+  send()
+  await screen.findByText('<script>untrusted</script>')
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body)).allow_live_diagnostics).toBe(false)
+  ask('Check TCP')
+  fireEvent.click(box)
+  choose('node2')
+  expect(box.checked).toBe(false)
+  fireEvent.click(box)
+  ask('Run SSH uptime')
+  expect(box.checked).toBe(false)
+  fireEvent.click(box)
+  send()
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toEqual({
+    device_id: 'node2',
+    question: 'Run SSH uptime',
+    allow_live_diagnostics: true,
+  })
+  expect(box.checked).toBe(false)
+})
+it('limits citation navigation to reviewed HTTPS destinations', () => {
+  for (const invalid of [
+    'https://github.com/unknown',
+    'https://evil.example',
+    'https://user@www.rfc-editor.org/rfc/rfc792',
+    'javascript:alert(1)',
+    '//www.rfc-editor.org/rfc/rfc792',
+    'https://www.rfc-editor.org.evil.example/rfc/rfc792',
+  ])
+    expect(citationUrl(invalid)).toBeUndefined()
+  const url = 'https://www.rfc-editor.org/rfc/rfc792'
+  expect(citationUrl(url)).toBe(url)
+})
+it('shows typed rows and excludes raw historical data', () => {
+  mount(
+    <Result
+      result={{
+        stdout: 'sensitive',
+        interfaces: [{ name: 'eth1', oper_status: 'up' }],
+        routes: [{ interface: 'eth1', destination: '0.0.0.0/0' }],
+      }}
+    />,
+  )
+  expect(screen.getAllByRole('table')).toHaveLength(2)
+  expect(screen.getByText('0.0.0.0/0')).toBeTruthy()
+  expect(screen.queryByText('sensitive')).toBeNull()
+})
+it('shows sanitized errors when the API is unavailable', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response('internal details', { status: 503 }))),
+  )
+  mount(<Devices />)
+  expect((await screen.findByRole('alert')).textContent).toContain('Database unavailable')
+  expect(screen.queryByText('internal details')).toBeNull()
+})

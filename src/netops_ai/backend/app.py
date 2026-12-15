@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 
+from netops_ai.backend.dashboard import mount_dashboard
 from netops_ai.backend.database import database_engine
 from netops_ai.backend.repository import Repository
 from netops_ai.backend.routes import routes
@@ -34,6 +35,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     app = FastAPI(title="NetOpsAI", lifespan=lifespan)
     app.include_router(routes(Repository(database)))
+    mount_dashboard(app)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, exc: RequestValidationError) -> JSONResponse:

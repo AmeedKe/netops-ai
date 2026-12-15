@@ -31,6 +31,8 @@ class Pagination(BaseModel):
 
 class HistoryQuery(Pagination):
     device_id: str | None = Field(default=None, min_length=1)
+    diagnostic_type: Literal["tcp", "dns", "icmp", "ssh"] | None = None
+    outcome: Literal["success", "unsuccessful"] | None = None
 
 
 class DiagnosticRequest(BaseModel):

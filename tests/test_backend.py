@@ -5,6 +5,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import asdict, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -15,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from netops_ai.backend import service, worker
+from netops_ai.backend import dashboard, service, worker
 from netops_ai.backend.app import create_app
 from netops_ai.backend.database import database_engine
 from netops_ai.backend.import_inventory import main
@@ -65,6 +66,73 @@ def client(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     monkeypatch.setattr(service, "execute", Mock(side_effect=AssertionError("Unexpected I/O")))
     with TestClient(create_app(engine)) as api:
         yield api
+
+
+def test_dashboard_assets_and_api_boundaries(
+    engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dashboard, "DIST", tmp_path)
+    with TestClient(create_app(engine)) as api:
+        assert api.get("/dashboard/").status_code == 404
+        assert api.get("/health").status_code == 200
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "main.js").write_text("script")
+    (tmp_path / "index.html").write_text("shell")
+    with TestClient(create_app(engine)) as api:
+        assert api.get("/dashboard/devices/alpha").text == "shell"
+        assert api.get("/dashboard/assets/main.js").text == "script"
+        assert api.get("/dashboard/assets/missing.js").status_code == 404
+        assert api.get("/devices/alpha").json()["device_id"] == "alpha"
+        assert api.get("/docs").status_code == 200
+        assert "/overview" in api.get("/openapi.json").json()["paths"]
+        assert api.get("/other").status_code == 404
+
+
+def test_overview_evidence_and_history_filters(client: TestClient, engine: Engine) -> None:
+    now = datetime.now(UTC)
+    repo = Repository(engine)
+
+    def save(pk: int, kind: str, status: str, minutes: int, **extra: float) -> int:
+        when = now - timedelta(minutes=minutes)
+        return repo.save(
+            DiagnosticRun(
+                device_pk=pk,
+                diagnostic_type=kind,
+                status=status,
+                started_at=when,
+                completed_at=when,
+                duration_ms=0,
+                result=extra,
+            )
+        ).run_id
+
+    assert client.get("/overview").json()["successful"] == 0
+    save(2, "ssh", "success", 16)
+    save(2, "dns", "success", 1)
+    save(2, "tcp", "success", -10)
+    save(1, "tcp", "success", 61)
+    first = save(1, "icmp", "partial_loss", 3, avg_rtt_ms=4, packet_loss_percent=25)
+    result = client.get("/overview?hours=1")
+    assert result.status_code == 200
+    assert "operator" not in result.text and "ALPHA_KEY" not in result.text
+    data = result.json()
+    assert (data["successful"], data["unsuccessful"]) == (2, 1)
+    alpha, beta = data["devices"]
+    assert alpha["reachability"] == "reachable" and alpha["evidence_id"] == first
+    assert beta["reachability"] == "unknown" and beta["evidence_id"] is None
+    assert alpha["supports_icmp"] and not beta["supports_icmp"]
+    assert "interface_addresses" in beta["ssh_commands"]
+    assert "interface_addresses" not in alpha["ssh_commands"]
+    assert data["samples"][0]["latency_ms"] == 4
+    assert data["samples"][0]["loss_percent"] == 25
+    latest = save(1, "tcp", "timeout", 1, connection_time_ms=10)
+    detail = client.get("/overview?device_id=alpha&hours=1").json()
+    assert detail["devices"][0]["reachability"] == "unconfirmed"
+    assert detail["samples"][-1]["latency_ms"] is None
+    assert detail["successful"] == 0
+    assert client.get("/overview?hours=0").status_code == 422
+    filtered = client.get("/diagnostics?device_id=alpha&diagnostic_type=tcp&outcome=unsuccessful")
+    assert [r["run_id"] for r in filtered.json()] == [latest]
 
 
 def test_import_idempotent_and_atomic(engine: Engine) -> None:
