@@ -153,10 +153,27 @@ class ToolSession:
         self.device: DeviceRead | None = None
         self.history: list[RunRead] | None = None
         self.analysis: Analysis | None = None
+        self.tcp_mismatch: RunRead | None = None
         self.matches: list[Chunk] = []
         self.live: RunRead | None = None
         self._calls = 0
         self._attempted_live = False
+
+    def _contradicted_tcp(self) -> RunRead | None:
+        if not self.analysis or not self.history:
+            return None
+        question = terms(self.request.question)
+        if "tcp" not in question and question.intersection({"dns", "ssh", "ping"}):
+            return None
+        # A previous failure may still be in the evidence after a successful retry.
+        latest = next((r for r in self.history if r.diagnostic_type == "tcp"), None)
+        if not latest or not any(f.run_id == latest.run_id for f in self.analysis.evidence):
+            return None
+        if latest.status == "timeout" and "refusal" in question:
+            return latest
+        if latest.status == "connection_refused" and "timeout" in question:
+            return latest
+        return None
 
     def invoke(self, name: str, arguments: dict[str, object]) -> None:
         if monotonic() >= self.deadline:
@@ -169,7 +186,9 @@ class ToolSession:
         device_id = self.request.device_id
         if tool == Tool.SEARCH and isinstance(args, Search):
             query = self.request.question
-            if self.analysis and (
+            if self.tcp_mismatch:
+                query = "TCP timeout" if self.tcp_mismatch.status == "timeout" else "TCP refusal"
+            elif self.analysis and (
                 self.live
                 or args.focus == "observations"
                 or not terms(query).intersection(get_args(Focus))
@@ -180,7 +199,7 @@ class ToolSession:
                     ids = self.analysis.possible_root_causes[0].evidence_ids
                     facts = [fact for fact in facts if fact.run_id in ids]
                 query = " ".join([f.observation for f in facts[:2]] + [query])
-            self.matches = self.index.search(query, args.focus)
+            self.matches = self.index.search(query, "tcp" if self.tcp_mismatch else args.focus)
             if not self.matches:
                 result.outcome = "no_match"
         elif not device_id:
@@ -199,6 +218,7 @@ class ToolSession:
                 result.outcome = "empty"
         elif tool == Tool.ANALYZE and self.history is not None:
             self.analysis = analyze(self.history)
+            self.tcp_mismatch = self._contradicted_tcp()
             if not self.analysis.evidence:
                 result.outcome = "insufficient_evidence"
         elif tool in LIVE:

@@ -140,6 +140,28 @@ def test_public_has_no_live_capabilities(db: Engine, monkeypatch):
         assert s.scalar(select(Device)).device_id == "local-linux-1"
 
 
+@pytest.mark.parametrize(
+    ("scenario_name", "question", "outcome", "citation"),
+    [
+        ("route", "Why was the TCP connection refused?", "timeout", "tcp-timeout"),
+        ("refused", "Why did the connection time out?", "connection refusal", "tcp-refusal"),
+        ("refused", "Why is TCP timing out?", "connection refusal", "tcp-refusal"),
+    ],
+)
+def test_demo_chat_corrects_tcp_assumption(db, scenario_name, question, outcome, citation):
+    with visitor(demo.demo_app(db, ORIGIN)) as c:
+        c.post("/session", json={}).raise_for_status()
+        c.post(f"/lab/reset/{scenario_name}", json={}).raise_for_status()
+        run = c.post(ACTION, json={"diagnostic_type": "tcp"}).json()
+        body = {"device_id": "h2", "question": question}
+        reply = c.post("/assistant/chat", json=body).json()
+        assert reply["answer"].startswith(f"Run #{run['run_id']} recorded a TCP {outcome}.")
+        assert "timeout" in reply["answer"] and "refusal" in reply["answer"]
+        assert [item["id"] for item in reply["citations"]] == [citation]
+        assert run["run_id"] in {fact["run_id"] for fact in reply["evidence"]}
+        assert all(tool["run_id"] is None for tool in reply["executed_tools"])
+
+
 def test_isolation_csrf_limits_and_expiry(db: Engine, monkeypatch):
     app = demo.demo_app(db, ORIGIN)
     with visitor(app) as a, visitor(app) as b:

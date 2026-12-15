@@ -95,6 +95,17 @@ def _response(session: ToolSession, assisted: bool, notes: list[str]) -> ChatRes
     report = session.analysis
     if report:
         evidence = report.evidence
+        if tcp := session.tcp_mismatch:
+            if tcp.status == "timeout":
+                parts.append(
+                    f"Run #{tcp.run_id} recorded a TCP timeout. "
+                    "The attempt expired without an explicit connection refusal."
+                )
+            else:
+                parts.append(
+                    f"Run #{tcp.run_id} recorded a TCP connection refusal. "
+                    "The attempt was explicitly rejected before the timeout."
+                )
         if report.possible_root_causes:
             ids = ", ".join(f"#{i}" for i in report.possible_root_causes[0].evidence_ids)
             parts.append(f"Based on {ids} — {report.summary}")

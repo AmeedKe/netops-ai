@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Conversation, citationUrl, Analysis } from './Intelligence'
 import { Devices, Diagnostics, Result, RunButton } from './Diagnostics'
 import type { Device } from './api'
-import { Environment, initialize } from './api'
+import { Environment, initialize, useHealth } from './api'
 import Discovery from './Discovery'
 
 const device: Device = {
@@ -38,6 +38,53 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+function healthStatus(simulated: boolean) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+  })
+  return renderHook(() => useHealth(simulated), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+}
+
+it('recovers simulator health after a transient request failure', async () => {
+  const fetch = vi
+    .fn(() => json({ status: 'ok', simulated: true }))
+    .mockRejectedValueOnce(new Error())
+  vi.stubGlobal('fetch', fetch)
+  const { result } = healthStatus(true)
+  expect(result.current.checking).toBe(true)
+  await waitFor(() => expect(result.current.connected).toBe(true))
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenLastCalledWith('/health', expect.anything())
+})
+
+it.each([
+  [true, { status: 'ok', simulated: true }, true],
+  [true, { status: 'ok' }, false],
+  [true, { status: 'unavailable', simulated: true }, false],
+  [false, { status: 'ok' }, true],
+] as const)('checks health in simulated=%s with %j', async (simulated, body, connected) => {
+  vi.stubGlobal('fetch', () => json(body))
+  const { result } = healthStatus(simulated)
+  await waitFor(() => expect(result.current.checking).toBe(false))
+  expect(result.current.connected).toBe(connected)
+})
+
+it.each([true, false])(
+  'treats 503 as a database outage only in local live mode (%s)',
+  async (simulated) => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }))
+    const { result } = healthStatus(simulated)
+    await waitFor(() => expect(result.current.checking).toBe(false))
+    expect(result.current.connected).toBe(false)
+    expect(result.current.apiOnline).toBe(!simulated)
+  },
+)
+
 it('creates a demo session with a same-origin header only in simulation', async () => {
   const fetch = vi.fn((url: string, options: RequestInit) =>
     json({ mode: url === '/mode' ? 'public-demo' : undefined, method: options.method }),
